@@ -2,129 +2,138 @@
     <data>
 
         <template id="audiology_collection_report_template">
-            <t t-call="web.html_container">
-                <t t-call="web.internal_layout">
-                    <div class="page">
-                        <div style="max-width: 700px; margin: 0 auto; display: flex; align-items: center; margin-bottom: 10px; font-family: Arial, sans-serif;">
-                            <!-- Logo on the left -->
-                            <div style="flex: 0 0 100px; margin-right: 10px;">
-                                <img src="/web/binary/company_logo" alt="Logo"
-                                     style="max-height: 100px; max-width: 100px; border-radius: 50%;"/>
-                            </div>
+            <t t-call="web.basic_layout">
+                    <style>
+                        html, body, main, #wrapwrap, .article, .page {
+                            margin-top: 0 !important;
+                            padding-top: 0 !important;
+                        }
+                        body.container, body.container-fluid {
+                            padding-top: 0 !important;
+                        }
+                        /* Keep doctor title with its table; repeat title+columns on next pages */
+                        .doctor-section {
+                            page-break-inside: auto;
+                            margin: 0 0 10px 0;
+                        }
+                        .doctor-section table {
+                            page-break-inside: auto;
+                        }
+                        .doctor-section thead {
+                            display: table-header-group;
+                        }
+                        .doctor-section tbody tr {
+                            page-break-inside: avoid;
+                        }
+                        .doctor-section thead tr.doctor-title-row {
+                            page-break-after: avoid;
+                            page-break-inside: avoid;
+                        }
+                    </style>
+                    <div class="page" style="padding-top: 0; margin-top: 0;">
+                        <!-- Table layout: wkhtmltopdf does not place flex logo+text on one line -->
+                        <table style="width:100%; border:none; border-collapse:collapse; margin:0 0 4px 0; font-family: Arial, sans-serif;">
+                            <tr>
+                                <td style="width:80px; vertical-align:middle; border:none; padding:0 8px 0 0;">
+                                    <img src="/web/binary/company_logo" alt="Logo"
+                                         style="height:70px; width:70px; border-radius:50%;"/>
+                                </td>
+                                <td style="vertical-align:middle; border:none; padding:0; text-align:center;">
+                                    <div style="font-size:20px; font-weight:bold; color:#2c3e50; line-height:1.2;">
+                                        SANTHWANA HOSPITAL
+                                    </div>
+                                    <div style="font-size:12px; color:#555; line-height:1.35; margin-top:2px;">
+                                        N.C.C Road,Ambalamukku,Trivandrum-695005<br/>
+                                        Phone: 0471-2432121,4223131<br/>
+                                        Email:info@santhwanahospital.com / Website:www.santhwanahospital.com<br/>
+                                        NABH Pre Accredited Hospital | ISO 9001-2015 CERTIFIED<br/>
+                                        D.L. NOS:1-378/20-2002,1-379/21-2002
+                                    </div>
+                                </td>
+                            </tr>
+                        </table>
 
-
-                            <div style="flex-grow: 1; text-align: center;">
-                                <h1 style="font-size: 22px; margin: 0; font-weight: bold; color: #2c3e50;">
-                                    SANTHWANA HOSPITAL
-                                </h1>
-
-
-                                <p style="margin: 2px 0; font-size: 14px; color: #555;">
-                                    N.C.C Road,Ambalamukku,Trivandrum-695005
-                                </p>
-                                <p style="margin: 2px 0; font-size: 14px; color: #555;">
-                                    Phone: 0471-2432121,4223131
-                                </p>
-                                <p style="margin: 2px 0; font-size: 14px; color: #555;">
-                                    Email:info@santhwanahospital.com / Website:www.santhwanahospital.com
-                                </p>
-                                <p style="margin: 2px 0; font-size: 14px; color: #555;">
-                                    NABH Pre Accredited Hospital | ISO 9001-2015 CERTIFIED
-                                </p>
-                                <p style="margin: 2px 0; font-size: 14px; color: #555;">
-                                    D.L. NOS:1-378/20-2002,1-379/21-2002
-                                </p>
-
-                                <!--                                <h2 style="font-size: 18px; margin: 0; font-weight: bold; color: #2c3e50;">-->
-                                <!--                                    GST NO :32AAICS1884P1ZS | CIN:U85110KL997PTC011813-->
-                                <!--                                </h2>-->
-
-                            </div>
-                        </div>
-
-                        <h2 style="text-align:center;">Audiology Collection Report</h2>
+                        <h2 style="text-align:center; margin: 4px 0;">Audiology Collection Report</h2>
                         <strong>
-                            <p style="text-align:center;">
+                            <p style="text-align:center; margin: 4px 0;">
                                 From:
                                 <t t-esc="date_from"/>
                                 To:
                                 <t t-esc="date_to"/>
                             </p>
                         </strong>
+                        <p style="text-align:center; margin: 0 0 12px 0;">
+                            Doctor:
+                            <t t-esc="doctor_name"/>
+                        </p>
 
-                        <t t-if="is_grouped">
-                            <h3>
-                                <t t-esc="doctor_name"/>
-                            </h3>
-                            <t t-foreach="bills" t-as="bill">
-                                <h4>
-                                    <t t-esc="bill['bill_name']"/>
-                                </h4>
-                                <table class="table table-sm table-bordered">
+                        <t t-foreach="doctors" t-as="d">
+                            <div class="doctor-section">
+                                <table class="table table-sm table-bordered" style="width:100%; border-collapse: collapse; margin-bottom: 6px;">
                                     <thead>
+                                        <tr class="doctor-title-row">
+                                            <th colspan="7" style="border:1px solid #000; padding:6px 10px; text-align:left; font-size:16px; font-weight:bold; color:#ffffff; background-color:#1a5276;">
+                                                Doctor:
+                                                <t t-esc="d['doctor']"/>
+                                            </th>
+                                        </tr>
                                         <tr>
-                                            <th>Patient</th>
-                                            <th>Date</th>
-                                            <th>Amount</th>
+                                            <th style="border:1px solid #000; padding:4px; width:5%;">Sl</th>
+                                            <th style="border:1px solid #000; padding:4px; width:11%;">Date</th>
+                                            <th style="border:1px solid #000; padding:4px; width:12%;">Bill No</th>
+                                            <th style="border:1px solid #000; padding:4px; width:12%;">UHID</th>
+                                            <th style="border:1px solid #000; padding:4px;">Patient Name</th>
+                                            <th style="border:1px solid #000; padding:4px;">Test Name</th>
+                                            <th style="border:1px solid #000; padding:4px; width:12%; text-align:right;">Amount</th>
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <tr t-foreach="bill['patients']" t-as="pat">
-                                            <td>
-                                                <t t-esc="pat['patient']"/>
+                                        <t t-set="line_sl" t-value="0"/>
+                                        <tr t-foreach="d['lines']" t-as="line">
+                                            <t t-set="line_sl" t-value="line_sl + 1"/>
+                                            <td style="border:1px solid #000; padding:4px;">
+                                                <t t-esc="line_sl"/>
                                             </td>
-                                            <td>
-                                                <t t-esc="pat['bill_date']"/>
+                                            <td style="border:1px solid #000; padding:4px;">
+                                                <t t-esc="line['bill_date']"/>
                                             </td>
-                                            <td class="text-right">
-                                                <t t-esc="pat['amount']"/>
+                                            <td style="border:1px solid #000; padding:4px;">
+                                                <t t-esc="line['bill_number']"/>
+                                            </td>
+                                            <td style="border:1px solid #000; padding:4px;">
+                                                <t t-esc="line['uhid']"/>
+                                            </td>
+                                            <td style="border:1px solid #000; padding:4px;">
+                                                <t t-esc="line['patient_name']"/>
+                                            </td>
+                                            <td style="border:1px solid #000; padding:4px;">
+                                                <t t-esc="line['test_name']"/>
+                                            </td>
+                                            <td style="border:1px solid #000; padding:4px; text-align:right;">
+                                                <t t-esc="'{:,.2f}'.format(line['amount'] or 0.0)"/>
                                             </td>
                                         </tr>
                                         <tr>
-                                            <td colspan="2">
-                                                <b>Subtotal</b>
+                                            <td colspan="6" style="border:1px solid #000; padding:4px; text-align:right;">
+                                                <b>Doctor Total</b>
                                             </td>
-                                            <td class="text-right">
+                                            <td style="border:1px solid #000; padding:4px; text-align:right;">
                                                 <b>
-                                                    <t t-esc="bill['subtotal']"/>
+                                                    <t t-esc="'{:,.2f}'.format(d['subtotal'] or 0.0)"/>
                                                 </b>
                                             </td>
                                         </tr>
                                     </tbody>
                                 </table>
-                            </t>
-                            <h4 style="text-align: right;">Total:
-                                <t t-esc="total_amount"/>
-                            </h4>
+                            </div>
                         </t>
 
-                        <t t-else="">
-                            <table class="table table-sm" style="width:100%; border:1px solid black;">
-                                <thead>
-                                    <tr>
-                                        <th style="border:1px solid black;">Sl No</th>
-                                        <th style="border:1px solid black;">Doctor</th>
-                                        <th style="border:1px solid black;">Amount</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <tr t-foreach="doctors" t-as="d">
-                                        <td style="border:1px solid black;">
-                                            <t t-esc="d['sl']"/>
-                                        </td>
-                                        <td style="border:1px solid black;">
-                                            <t t-esc="d['doctor']"/>
-                                        </td>
-                                        <td style="border:1px solid black;">
-                                            <t t-esc="d['amount']"/>
-                                        </td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </t>
+                        <h4 style="text-align: right; margin-top: 12px;">
+                            Grand Total:
+                            <t t-esc="'{:,.2f}'.format(total_amount or 0.0)"/>
+                        </h4>
 
                     </div>
-                </t>
             </t>
         </template>
 
@@ -139,14 +148,26 @@
             <field name="orientation">Portrait</field>
             <field name="header_line" eval="False"/>
         </record>
+        <record id="paperformat_audiology_collection" model="report.paperformat">
+            <field name="name">Audiology Collection Paperformat</field>
+            <field name="default" eval="False"/>
+            <field name="format">A4</field>
+            <field name="margin_top">10</field>
+            <field name="margin_bottom">8</field>
+            <field name="margin_left">7</field>
+            <field name="margin_right">7</field>
+            <field name="header_spacing">0</field>
+            <field name="orientation">Portrait</field>
+            <field name="header_line" eval="False"/>
+        </record>
         <record id="action_audiology_collection_report" model="ir.actions.report">
             <field name="name">Audiology Collection Report</field>
             <field name="model">audiology.collection.report.wizard</field>
             <field name="report_type">qweb-pdf</field>
             <field name="report_name">homeo_doctor.audiology_collection_report_template</field>
             <field name="report_file">homeo_doctor.audiology_collection_report_template</field>
-            <field name="print_report_name">'X-Ray Collection Report - %s' % (object.date_from)</field>
-            <field name="paperformat_id" ref="homeo_doctor.paperformat_lab_collection"/>
+            <field name="print_report_name">'Audiology Collection Report - %s' % (object.date_from)</field>
+            <field name="paperformat_id" ref="homeo_doctor.paperformat_audiology_collection"/>
 
         </record>
         <record id="view_audiology_billing_line_tree" model="ir.ui.view">

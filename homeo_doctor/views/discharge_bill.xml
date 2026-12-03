@@ -3546,7 +3546,7 @@
                                                     Amount
                                                 </label>
                                                 <div class="col-md-8 field-container">
-                                                    <field name="amount_in_advance" force_save="1" readonly="1"/>
+                                                    <field name="amount_in_advance" readonly="1"/>
                                                 </div>
                                             </div>
                                         </div>

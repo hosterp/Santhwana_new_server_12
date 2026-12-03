@@ -4399,6 +4399,30 @@ class DischargeBilling(models.Model):
             return super(DischargeBilling, self).write(vals)
         if self.env.context.get('no_sync'):
             return super(DischargeBilling, self).write(vals)
+
+        # Advance is frozen once Pay has consumed the wallet (and after
+        # discharge/cancel). Readonly+force_save on the form still posted 0 and
+        # broke totals; drop unauthorized advance writes here.
+        if (
+            'amount_in_advance' in vals
+            and not self.env.context.get('allow_discharge_advance_update')
+        ):
+            locked = self.filtered(
+                lambda r: r.status in ('paid', 'discharged', 'cancelled')
+            )
+            # Pay (unpaid→paid) / Discharge (paid→discharged) set advance in the
+            # same write as status — those transitions must keep working.
+            new_status = vals.get('status')
+            transitioning = (
+                new_status in ('paid', 'discharged')
+                and all(r.status in ('unpaid', 'paid') for r in self)
+            )
+            if locked and not transitioning:
+                vals = dict(vals)
+                vals.pop('amount_in_advance', None)
+                if not vals:
+                    return True
+
         res = super(DischargeBilling, self).write(vals)
         patient_fields = {'patient_name', 'mobile', 'age', 'gender'}
         if patient_fields & set(vals.keys()):
@@ -5265,7 +5289,9 @@ class DischargeBilling(models.Model):
         for rec in self.search([('status', '=', 'discharged')]):
             advance = rec._resolve_historical_advance_amount()
             if advance and rec.amount_in_advance != advance:
-                rec.write({'amount_in_advance': advance})
+                rec.with_context(allow_discharge_advance_update=True).write(
+                    {'amount_in_advance': advance}
+                )
 
     @api.model
     def _restore_discharge_list_totals(self):
@@ -6168,13 +6194,19 @@ class DischargeBilling(models.Model):
         for field, value in charge_vals.items():
             setattr(self, field, value)
 
-        # On UHID selection the bill is unpaid: show the patient's actual current
-        # wallet balance as the advance (same as normal billing).
-        self.amount_in_advance = self._resolve_wallet_balance_advance()
+        # On UHID selection only unpaid bills re-read wallet advance. After Pay
+        # the wallet is already debited (balance 0); re-resolving here would
+        # wipe the frozen advance on paid/discharged forms before Save.
+        if self.status not in ('paid', 'discharged', 'cancelled'):
+            self.amount_in_advance = self._resolve_wallet_balance_advance()
 
     @api.depends('mrd_no', 'admission_date', 'discharge_date')
     def _compute_patient_wallet_value(self):
+        # Legacy helper (field is stored, not computed). Keep paid/discharged
+        # advance frozen — do not zero from wallet after Pay.
         for rec in self:
+            if rec.status in ('paid', 'discharged', 'cancelled'):
+                continue
             rec.amount_in_advance = 0.0
 
             if rec.mrd_no and rec.admission_date and rec.discharge_date:
