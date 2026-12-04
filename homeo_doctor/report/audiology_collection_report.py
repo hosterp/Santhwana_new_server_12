@@ -124,7 +124,8 @@ class ReportAudiologyCollection(models.AbstractModel):
         if doctor_id:
             records = records.filtered(lambda r: r.doctor.id == doctor_id)
 
-        # Doctor-wise only: Date, Bill No, UHID, Patient, Test, Amount
+        # Doctor-wise: one row per bill using audiology.billing total_amount
+        # (same Total Amount as the billing form: lines + rent − discount − advance).
         grouped = {}
         for rec in records:
             bill_date = rec.bill_date.strftime('%d/%m/%Y') if rec.bill_date else ''
@@ -132,28 +133,25 @@ class ReportAudiologyCollection(models.AbstractModel):
             doctor_name = rec.doctor.name if rec.doctor else 'Unknown'
             bill_number = rec.bill_number or ''
             patient_name = rec.patient_name or ''
-
-            rows = []
-            for line in rec.general_bill_line_ids:
-                test_name = line.particulars.name if line.particulars else 'Audiology'
-                amount = line.total_amt or 0.0
-                rows.append((test_name, amount))
-            if not rows:
-                rows.append(('Audiology', rec.total_amount or 0.0))
+            test_name = ', '.join(
+                line.particulars.name
+                for line in rec.general_bill_line_ids
+                if line.particulars
+            ) or 'Audiology'
+            amount = rec.total_amount or 0.0
 
             doctor_group = grouped.setdefault(
                 doctor_name, {'lines': [], 'subtotal': 0.0}
             )
-            for test_name, amount in rows:
-                doctor_group['lines'].append({
-                    'bill_date': bill_date,
-                    'bill_number': bill_number,
-                    'uhid': uhid,
-                    'patient_name': patient_name,
-                    'test_name': test_name,
-                    'amount': amount,
-                })
-                doctor_group['subtotal'] += amount
+            doctor_group['lines'].append({
+                'bill_date': bill_date,
+                'bill_number': bill_number,
+                'uhid': uhid,
+                'patient_name': patient_name,
+                'test_name': test_name,
+                'amount': amount,
+            })
+            doctor_group['subtotal'] += amount
 
         doctors = []
         total_amount = 0.0
