@@ -102,100 +102,79 @@ class ReportAudiologyCollection(models.AbstractModel):
     _description = 'Audiology Collection Report'
 
     def _get_report_values(self, docids, data=None):
+        data = data or {}
         date_from_str = data.get('date_from')
         date_to_str = data.get('date_to')
         doctor_id = data.get('doctor_id')
 
-        # Convert string into date object
         date_from = datetime.strptime(date_from_str, "%Y-%m-%d").date() if date_from_str else None
         date_to = datetime.strptime(date_to_str, "%Y-%m-%d").date() if date_to_str else None
-
-        # Format for report
         formatted_date_from = date_from.strftime("%d/%m/%Y") if date_from else ""
         formatted_date_to = date_to.strftime("%d/%m/%Y") if date_to else ""
 
-        # Build domain
         domain = [('status', '!=', 'cancelled')]
         if date_from_str:
             domain.append(('bill_date', '>=', date_from_str))
         if date_to_str:
             domain.append(('bill_date', '<=', date_to_str))
-        
-        records = self.env['audiology.billing'].search(domain, order="bill_date asc")
+
+        records = self.env['audiology.billing'].search(
+            domain, order='bill_date asc, id asc'
+        )
         if doctor_id:
             records = records.filtered(lambda r: r.doctor.id == doctor_id)
 
-        if doctor_id:
-            # Group by general_bill_line particulars
-            grouped = {}
-            for rec in records:
-                for line in rec.general_bill_line_ids:
-                    bill_key = line.particulars.name or "Unknown Bill"
-                    grouped.setdefault(bill_key, {'records': [], 'subtotal': 0.0})
-                    grouped[bill_key]['records'].append({
-                        'patient': rec.patient_name,
-                        'bill_date': rec.bill_date.strftime("%d/%m/%Y") if rec.bill_date else "",
-                        'amount': line.total_amt,
-                    })
-                    grouped[bill_key]['subtotal'] += line.total_amt
-                
-                if rec.rent:
-                    grouped.setdefault("Rent", {'records': [], 'subtotal': 0.0})
-                    grouped["Rent"]['records'].append({
-                        'patient': rec.patient_name,
-                        'bill_date': rec.bill_date.strftime("%d/%m/%Y") if rec.bill_date else "",
-                        'amount': rec.rent,
-                    })
-                    grouped["Rent"]['subtotal'] += rec.rent
-                
-                if rec.discount:
-                    grouped.setdefault("Discount", {'records': [], 'subtotal': 0.0})
-                    grouped["Discount"]['records'].append({
-                        'patient': rec.patient_name,
-                        'bill_date': rec.bill_date.strftime("%d/%m/%Y") if rec.bill_date else "",
-                        'amount': -rec.discount,
-                    })
-                    grouped["Discount"]['subtotal'] -= rec.discount
+        # Doctor-wise: one row per bill using audiology.billing total_amount
+        # (same Total Amount as the billing form: lines + rent − discount − advance).
+        grouped = {}
+        for rec in records:
+            bill_date = rec.bill_date.strftime('%d/%m/%Y') if rec.bill_date else ''
+            uhid = rec.mrd_no.reference_no if rec.mrd_no else ''
+            doctor_name = rec.doctor.name if rec.doctor else 'Unknown'
+            bill_number = rec.bill_number or ''
+            patient_name = rec.patient_name or ''
+            test_name = ', '.join(
+                line.particulars.name
+                for line in rec.general_bill_line_ids
+                if line.particulars
+            ) or 'Audiology'
+            amount = rec.total_amount or 0.0
 
-            bills = []
-            total_amount = 0.0
-            for idx, (bill, vals) in enumerate(grouped.items(), start=1):
-                bills.append({
-                    'sl': idx,
-                    'bill_name': bill,
-                    'patients': vals['records'],
-                    'subtotal': vals['subtotal'],
-                })
-                total_amount += vals['subtotal']
+            doctor_group = grouped.setdefault(
+                doctor_name, {'lines': [], 'subtotal': 0.0}
+            )
+            doctor_group['lines'].append({
+                'bill_date': bill_date,
+                'bill_number': bill_number,
+                'uhid': uhid,
+                'patient_name': patient_name,
+                'test_name': test_name,
+                'amount': amount,
+            })
+            doctor_group['subtotal'] += amount
 
-            return {
-                'date_from': formatted_date_from,
-                'date_to': formatted_date_to,
-                'doctor_name': self.env['doctor.profile'].browse(doctor_id).name,
-                'bills': bills,
-                'total_amount': total_amount,
-                'is_grouped': True,
-            }
-        else:
-            # Summary by doctor
-            summary = {}
-            for rec in records:
-                doctor = rec.doctor.name or "Unknown"
-                summary.setdefault(doctor, 0.0)
-                summary[doctor] += rec.total_amount
+        doctors = []
+        total_amount = 0.0
+        for d_idx, (doctor_name, d_vals) in enumerate(sorted(grouped.items()), start=1):
+            doctors.append({
+                'sl': d_idx,
+                'doctor': doctor_name,
+                'lines': d_vals['lines'],
+                'subtotal': d_vals['subtotal'],
+            })
+            total_amount += d_vals['subtotal']
 
-            doctors = [
-                {'sl': idx, 'doctor': k, 'amount': v}
-                for idx, (k, v) in enumerate(summary.items(), start=1)
-            ]
-
-            return {
-                'date_from': formatted_date_from,
-                'date_to': formatted_date_to,
-                'doctor_name': "All Doctors",
-                'doctors': doctors,
-                'is_grouped': False,
-            }
+        doctor_label = (
+            self.env['doctor.profile'].browse(doctor_id).name
+            if doctor_id else 'All Doctors'
+        )
+        return {
+            'date_from': formatted_date_from,
+            'date_to': formatted_date_to,
+            'doctor_name': doctor_label,
+            'doctors': doctors,
+            'total_amount': total_amount,
+        }
 
 
 
