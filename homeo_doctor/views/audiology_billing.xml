@@ -326,6 +326,10 @@
                                         <div class="lab_card_value"><field name="discount" nolabel="1"/></div>
                                     </div>
                                     <div class="lab_card">
+                                        <div class="lab_card_label">Advance</div>
+                                        <div class="lab_card_value"><field name="advance_amount" nolabel="1"/></div>
+                                    </div>
+                                    <div class="lab_card">
                                         <div class="lab_card_label">Net Amount</div>
                                         <div class="lab_card_value"><field name="net_amount" nolabel="1"/></div>
                                     </div>
