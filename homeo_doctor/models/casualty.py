@@ -92,10 +92,19 @@ class PatientRegistration(models.Model):
 
             rec.doctor_id = doctor
 
-    @api.depends('user_ide', 'user_ide.admission_boolean', 'user_ide.admitted_date', 'user_ide.status', 'user_ide.doctor', 'user_ide.doc_name', 'date')
+    @api.depends('user_ide', 'user_ide.admission_boolean', 'user_ide.admitted_date', 'user_ide.status', 'date')
     def _compute_doctor_name(self):
         for rec in self:
-            
+            # Existing bill with stored doctor: never overwrite on revisit/recompute.
+            if isinstance(rec.id, int):
+                self.env.cr.execute(
+                    'SELECT doctor_id FROM casualty_reg WHERE id = %s', (rec.id,)
+                )
+                row = self.env.cr.fetchone()
+                if row and row[0]:
+                    rec.doctor_id = row[0]
+                    continue
+
             # Absolute Guard Lock for Casualty
             if rec.doctor_id:
                 continue

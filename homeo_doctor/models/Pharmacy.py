@@ -27,7 +27,7 @@ class PharmacyDescription(models.Model):
     phone_number = fields.Char(string="Phone Number")
     # bill_amount=fields.Integer(string='Bill Amount')
     doctor_name = fields.Many2one('doctor.profile', string='Doctor', compute="_compute_doctor_name",
-                                  inverse='_inverse_others_doctor', readonly=False)
+                                  inverse='_inverse_others_doctor', store=True, readonly=False)
     others_doctor = fields.Many2one('doctor.profile', string='Others Doctor', copy=False)
     date = fields.Date(string="Date", default=fields.Date.context_today)
     prescription_line_ids = fields.One2many('pharmacy.prescription.line', 'pharmacy_id', string="Prescriptions")
@@ -134,7 +134,7 @@ class PharmacyDescription(models.Model):
     def _legacy_fallback_consultation(self, patient, bill_date):
         """Pre-2026-12-09 fallback lookup. Kept frozen so historical bills do not change."""
         return self.env['patient.registration'].search([
-            ('patient_id', '=', patient.id),
+            '|', ('user_id', '=', patient.id), ('patient_id', '=', patient.id),
             ('date', '<=', bill_date),
             ('status', 'not in', ['admitted', 'proceed_discharge']),
         ], order='date desc', limit=1)
@@ -166,18 +166,30 @@ class PharmacyDescription(models.Model):
             if rec.op_category == 'others':
                 rec.others_doctor = rec.doctor_name
 
-    @api.depends('others_doctor', 'uhid_id', 'uhid_id.admission_boolean', 'uhid_id.status', 'uhid_id.admitted_date', 'uhid_id.doctor', 'uhid_id.doc_name', 'patient_id', 'date', 'op_category')
+    # Do NOT depend on uhid_id.doc_name / uhid_id.doctor: same-day revisit must not
+    # recompute older pharmacy bills. Only new bills resolve the doctor.
+    @api.depends('others_doctor', 'uhid_id', 'uhid_id.admission_boolean', 'uhid_id.status',
+                 'uhid_id.admitted_date', 'patient_id', 'date', 'op_category')
     def _compute_doctor_name(self):
         for rec in self:
             # Others: only show the doctor saved on the bill (never auto-clear)
             if rec.op_category == 'others':
                 rec.doctor_name = rec.others_doctor
                 continue
-            # 1. Standard Guard: paid bills never change
-            if rec.status == 'paid' and rec.doctor_name:
-                continue
 
-            # 2. Historical Guard: IP pharmacy records lock on discharge
+            # Existing bill with a stored doctor: never overwrite (same-day revisit safe).
+            # Existing bill with empty doctor: allow one-time fill below (restore wiped names).
+            if isinstance(rec.id, int):
+                self.env.cr.execute(
+                    'SELECT doctor_name FROM pharmacy_description WHERE id = %s',
+                    (rec.id,),
+                )
+                row = self.env.cr.fetchone()
+                if row and row[0]:
+                    rec.doctor_name = row[0]
+                    continue
+
+            # Historical Guard: IP pharmacy records lock on discharge
             if rec.doctor_name and rec.uhid_id and rec.uhid_id.status == 'discharged':
                 if rec.op_category == 'admitted':
                     continue
@@ -196,9 +208,12 @@ class PharmacyDescription(models.Model):
                         doctor = rec._doctor_from_consultation(reg_log)
                         if not doctor and rec.uhid_id.doc_name:
                             doctor = rec.uhid_id.doc_name.id
-                        rec.doctor_name = doctor
+                        if doctor:
+                            rec.doctor_name = doctor
+                        elif not isinstance(rec.id, int):
+                            rec.doctor_name = False
                         continue
-                    # Linked consultation first (if set)
+                    # Linked consultation first (never replace with a later same-day revisit)
                     if rec.patient_id and rec.patient_id.doctor:
                         doctor = rec.patient_id.doctor.id
                     if not doctor:
@@ -215,7 +230,10 @@ class PharmacyDescription(models.Model):
                     if not doctor:
                         doctor = (rec.uhid_id.doc_name.id if rec.uhid_id.doc_name
                                   else (rec.uhid_id.doctor.id if rec.uhid_id.doctor else False))
-                    rec.doctor_name = doctor
+                    if doctor:
+                        rec.doctor_name = doctor
+                    elif not isinstance(rec.id, int):
+                        rec.doctor_name = False
                     continue
 
                 # ── IP LOGIC ───────────────────────────────────────────────
@@ -269,7 +287,11 @@ class PharmacyDescription(models.Model):
                     if appt and appt.doctor_ids:
                         doctor = appt.doctor_ids[0].id
 
-            rec.doctor_name = doctor
+            # Never blank out an existing row when lookup fails (upgrade wipe guard).
+            if doctor:
+                rec.doctor_name = doctor
+            elif not isinstance(rec.id, int):
+                rec.doctor_name = False
 
     # @api.depends('uhid_id', 'date')
     # def _compute_doctor_name(self):

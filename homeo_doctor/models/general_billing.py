@@ -41,7 +41,7 @@ class GeneralBilling(models.Model):
     bill_date = fields.Date(string='Bill Date', default=fields.Date.context_today)
     op_category = fields.Many2one('op.category', string='OP Category')
     doctor = fields.Many2one('doctor.profile', string='Doctor', compute="_compute_doctor_name",
-                             inverse='_inverse_others_doctor', readonly=False)
+                             inverse='_inverse_others_doctor', store=True, readonly=False)
     others_doctor = fields.Many2one('doctor.profile', string='Others Doctor', copy=False)
     department = fields.Many2one('general.department', string='Department')
     particulars = fields.Many2one('general.dept.costing', string='Select Particulars')
@@ -214,7 +214,10 @@ class GeneralBilling(models.Model):
                     else:
                         doctor = rec.mrd_no.doc_name.id
 
-            rec.doctor = doctor
+            if doctor:
+                rec.doctor = doctor
+            elif not isinstance(rec.id, int):
+                rec.doctor = False
 
     def _inverse_others_doctor(self):
         for rec in self:
@@ -249,13 +252,21 @@ class GeneralBilling(models.Model):
             if rec.bill_type == 'others':
                 rec.others_doctor = rec.doctor
 
-    @api.depends('others_doctor', 'mrd_no', 'mrd_no.admission_boolean', 'mrd_no.status', 'mrd_no.admitted_date', 'mrd_no.doctor', 'mrd_no.doc_name', 'bill_date', 'bill_type')
+    @api.depends('others_doctor', 'mrd_no', 'mrd_no.admission_boolean', 'mrd_no.status', 'mrd_no.admitted_date', 'bill_date', 'bill_type')
     def _compute_doctor_name(self):
         for rec in self:
             # Others: keep the doctor selected on the bill (OP/IP unchanged)
             if rec.bill_type == 'others':
                 rec.doctor = rec.others_doctor
                 continue
+
+            # Existing bill with stored doctor: never overwrite on revisit/recompute.
+            if isinstance(rec.id, int):
+                self.env.cr.execute('SELECT doctor FROM %s WHERE id = %%s' % self._table, (rec.id,))
+                row = self.env.cr.fetchone()
+                if row and row[0]:
+                    rec.doctor = row[0]
+                    continue
             # 1. Historical Lock: If bill is finalized (paid/discharged/cancelled), never recompute doctor.
             if rec.doctor and rec.status in ['paid', 'discharge', 'cancelled']:
                 continue
@@ -350,7 +361,10 @@ class GeneralBilling(models.Model):
                     else:
                         doctor = rec.mrd_no.doc_name.id
 
-            rec.doctor = doctor
+            if doctor:
+                rec.doctor = doctor
+            elif not isinstance(rec.id, int):
+                rec.doctor = False
 
     # @api.depends('mrd_no', 'bill_date')
     # def _compute_doctor_name(self):
@@ -765,7 +779,7 @@ class IPPartBilling(models.Model):
     mobile = fields.Char(string='Mobile')
     bill_date = fields.Datetime(string='Bill Date', default=lambda self: datetime.today())
     op_category = fields.Many2one('op.category', string='OP Category')
-    doctor = fields.Many2one('doctor.profile', string='Doctor', compute="_compute_doctor_name_ip", readonly=False)
+    doctor = fields.Many2one('doctor.profile', string='Doctor', compute="_compute_doctor_name_ip", store=True, readonly=False)
 
     @api.onchange('mrd_no', 'bill_date')
     def _onchange_mrd_no_update_doctor_ip(self):
@@ -820,11 +834,22 @@ class IPPartBilling(models.Model):
                     else:
                         doctor = rec.mrd_no.doc_name.id
 
-            rec.doctor = doctor
+            if doctor:
+                rec.doctor = doctor
+            elif not isinstance(rec.id, int):
+                rec.doctor = False
 
-    @api.depends('mrd_no', 'mrd_no.admission_boolean', 'mrd_no.status', 'mrd_no.admitted_date', 'mrd_no.doctor', 'mrd_no.doc_name', 'bill_date')
+    @api.depends('mrd_no', 'mrd_no.admission_boolean', 'mrd_no.status', 'mrd_no.admitted_date', 'bill_date')
     def _compute_doctor_name_ip(self):
         for rec in self:
+
+            # Existing bill with stored doctor: never overwrite on revisit/recompute.
+            if isinstance(rec.id, int):
+                self.env.cr.execute('SELECT doctor FROM %s WHERE id = %%s' % self._table, (rec.id,))
+                row = self.env.cr.fetchone()
+                if row and row[0]:
+                    rec.doctor = row[0]
+                    continue
             # 1. Standard Guard: Locked if explicitly paid.
             if rec.status == 'paid' and rec.doctor:
                 continue
@@ -879,7 +904,10 @@ class IPPartBilling(models.Model):
                     else:
                         doctor = rec.mrd_no.doc_name.id
 
-            rec.doctor = doctor
+            if doctor:
+                rec.doctor = doctor
+            elif not isinstance(rec.id, int):
+                rec.doctor = False
 
     department = fields.Many2one('general.department', string='Department')
     particulars = fields.Many2one('general.dept.costing', string='Select Particulars')
@@ -1382,7 +1410,7 @@ class CasualityBilling(models.Model):
     bill_date = fields.Date(string='Bill Date', default=fields.Date.context_today)
     op_category = fields.Many2one('op.category', string='OP Category')
     doctor = fields.Many2one('doctor.profile', string='Doctor', compute="_compute_doctor_name",
-                             inverse='_inverse_others_doctor', readonly=False)
+                             inverse='_inverse_others_doctor', store=True, readonly=False)
     others_doctor = fields.Many2one('doctor.profile', string='Others Doctor', copy=False)
     department = fields.Many2one('general.department', string='Department')
     particulars = fields.Many2one('general.dept.costing', string='Select Particulars')
@@ -1612,12 +1640,20 @@ class CasualityBilling(models.Model):
             if rec.bill_type == 'others':
                 rec.others_doctor = rec.doctor
 
-    @api.depends('others_doctor', 'mrd_no', 'mrd_no.admission_boolean', 'mrd_no.admitted_date', 'mrd_no.doctor', 'mrd_no.doc_name', 'bill_date', 'bill_type')
+    @api.depends('others_doctor', 'mrd_no', 'mrd_no.admission_boolean', 'mrd_no.admitted_date', 'bill_date', 'bill_type')
     def _compute_doctor_name(self):
         for rec in self:
             if rec.bill_type == 'others':
                 rec.doctor = rec.others_doctor
                 continue
+
+            # Existing bill with stored doctor: never overwrite on revisit/recompute.
+            if isinstance(rec.id, int):
+                self.env.cr.execute('SELECT doctor FROM %s WHERE id = %%s' % self._table, (rec.id,))
+                row = self.env.cr.fetchone()
+                if row and row[0]:
+                    rec.doctor = row[0]
+                    continue
             doctor = False
             if rec.mrd_no and rec.bill_date:
                 bill_date = rec.bill_date
@@ -1720,7 +1756,10 @@ class CasualityBilling(models.Model):
                     else:
                         doctor = rec.mrd_no.doc_name.id
 
-            rec.doctor = doctor
+            if doctor:
+                rec.doctor = doctor
+            elif not isinstance(rec.id, int):
+                rec.doctor = False
 
     def action_cancel(self):
         for rec in self:
@@ -2130,7 +2169,7 @@ class AudiologyBilling(models.Model):
     bill_date = fields.Date(string='Bill Date',default=fields.Date.context_today)
     op_category = fields.Many2one('op.category', string='OP Category')
     doctor = fields.Many2one('doctor.profile', string='Doctor', compute="_compute_doctor_name",
-                             inverse='_inverse_others_doctor', readonly=False)
+                             inverse='_inverse_others_doctor', store=True, readonly=False)
     others_doctor = fields.Many2one('doctor.profile', string='Others Doctor', copy=False)
     department = fields.Many2one('general.department', string='Department')
     particulars = fields.Many2one('general.dept.costing', string='Select Particulars')
@@ -2263,12 +2302,20 @@ class AudiologyBilling(models.Model):
             if rec.bill_type == 'others':
                 rec.others_doctor = rec.doctor
 
-    @api.depends('others_doctor', 'mrd_no', 'mrd_no.admission_boolean', 'mrd_no.admitted_date', 'mrd_no.doctor', 'mrd_no.doc_name', 'bill_date', 'bill_type')
+    @api.depends('others_doctor', 'mrd_no', 'mrd_no.admission_boolean', 'mrd_no.admitted_date', 'bill_date', 'bill_type')
     def _compute_doctor_name(self):
         for rec in self:
             if rec.bill_type == 'others':
                 rec.doctor = rec.others_doctor
                 continue
+
+            # Existing bill with stored doctor: never overwrite on revisit/recompute.
+            if isinstance(rec.id, int):
+                self.env.cr.execute('SELECT doctor FROM %s WHERE id = %%s' % self._table, (rec.id,))
+                row = self.env.cr.fetchone()
+                if row and row[0]:
+                    rec.doctor = row[0]
+                    continue
             doctor = False
             if rec.mrd_no and rec.bill_date:
                 bill_date = rec.bill_date
@@ -2375,7 +2422,10 @@ class AudiologyBilling(models.Model):
                     else:
                         doctor = rec.mrd_no.doc_name.id
 
-            rec.doctor = doctor
+            if doctor:
+                rec.doctor = doctor
+            elif not isinstance(rec.id, int):
+                rec.doctor = False
 
     def action_cancel(self):
         for rec in self:
@@ -2826,7 +2876,7 @@ class XRAYBilling(models.Model):
     bill_date = fields.Date(string='Bill Date',default=fields.Date.context_today)
     op_category = fields.Many2one('op.category', string='OP Category')
     doctor = fields.Many2one('doctor.profile', string='Doctor', compute="_compute_doctor_name",
-                             inverse='_inverse_others_doctor', readonly=False)
+                             inverse='_inverse_others_doctor', store=True, readonly=False)
     others_doctor = fields.Many2one('doctor.profile', string='Others Doctor', copy=False)
     department = fields.Many2one('general.department', string='Department')
     particulars = fields.Many2one('general.dept.costing', string='Select Particulars')
@@ -2968,6 +3018,14 @@ class XRAYBilling(models.Model):
             if rec.bill_type == 'others':
                 rec.doctor = rec.others_doctor
                 continue
+
+            # Existing bill with stored doctor: never overwrite on revisit/recompute.
+            if isinstance(rec.id, int):
+                self.env.cr.execute('SELECT doctor FROM %s WHERE id = %%s' % self._table, (rec.id,))
+                row = self.env.cr.fetchone()
+                if row and row[0]:
+                    rec.doctor = row[0]
+                    continue
             doctor_id = False
             if rec.mrd_no and rec.bill_date:
                 # 0️⃣ Setup Patient & Date Context
@@ -3711,7 +3769,7 @@ class OTBilling(models.Model):
         return doctor or False
 
     @api.depends(
-        'doctor_override', 'mrd_no', 'mrd_no.doc_name', 'mrd_no.doctor',
+        'doctor_override', 'mrd_no',
         'bill_date', 'bill_type', 'status',
     )
     def _compute_ot_doctor(self):
@@ -4543,7 +4601,10 @@ class DischargeBilling(models.Model):
                         doctor = revisit.doctor_ids[0].id
                         _logger.warning('Fallback: using appointment doctor %s for record %s', doctor, rec.id)
 
-            rec.doctor = doctor
+            if doctor:
+                rec.doctor = doctor
+            elif not isinstance(rec.id, int):
+                rec.doctor = False
 
     def _discharge_date_range_domain(self, date_field, admitted_date, end_date):
         domain = []

@@ -128,11 +128,21 @@ class Audiology(models.Model):
                     if appt and appt.doctor_ids:
                         doctor = appt.doctor_ids[0].id
 
-            rec.doctor_id = doctor
+            if doctor:
+                rec.doctor_id = doctor
+            elif not isinstance(rec.id, int):
+                rec.doctor_id = False
 
     @api.depends('user_ide', 'user_ide.status', 'patient_id', 'scan_registered_date', 'bill_type')
     def _compute_doctor_name(self):
         for rec in self:
+            # Existing bill with stored doctor: never overwrite on revisit/recompute.
+            if isinstance(rec.id, int):
+                self.env.cr.execute('SELECT doctor_id FROM %s WHERE id = %%s' % self._table, (rec.id,))
+                row = self.env.cr.fetchone()
+                if row and row[0]:
+                    rec.doctor_id = row[0]
+                    continue
             # 1. ABSOLUTE HISTORICAL LOCK (IP ONLY)
             if rec.doctor_id and rec.user_ide and rec.user_ide.status == 'discharged':
                 if (rec.bill_type == 'admitted') or (rec.patient_id and rec.patient_id.status == 'admitted'):
@@ -243,7 +253,10 @@ class Audiology(models.Model):
                     if appt and appt.doctor_ids:
                         doctor = appt.doctor_ids[0].id
 
-            rec.doctor_id = doctor
+            if doctor:
+                rec.doctor_id = doctor
+            elif not isinstance(rec.id, int):
+                rec.doctor_id = False
     scan_registered_date = fields.Date(string="Registered Date", default=fields.Date.context_today)
     scan_report_date = fields.Date(string="Report Date")
     file_report = fields.Binary(string="Result")

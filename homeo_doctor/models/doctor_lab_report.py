@@ -32,7 +32,7 @@ class DoctorLabReport(models.Model):
     report_reference = fields.Char(string="Report Reference", readonly=True, default=lambda self: _('New'))
     date = fields.Date(string="Report Date", default=fields.Date.context_today)
     doctor_id = fields.Many2one('doctor.profile', string="Doctor", compute="_compute_doctor_name",
-                                inverse='_inverse_others_doctor', readonly=False)
+                                inverse='_inverse_others_doctor', store=True, readonly=False)
     others_doctor = fields.Many2one('doctor.profile', string='Others Doctor', copy=False)
     report_details = fields.Text(string="Report Details")
     attachment = fields.Binary(string="Result")
@@ -178,7 +178,7 @@ class DoctorLabReport(models.Model):
     def _legacy_compute_consultation(self, patient, bill_date):
         """Pre-2026-12-09 compute lookup. Frozen so historical bills do not change."""
         return self.env['patient.registration'].search([
-            ('patient_id', '=', patient.id),
+            '|', ('user_id', '=', patient.id), ('patient_id', '=', patient.id),
             ('date', '<=', bill_date),
         ], order='date desc', limit=1)
 
@@ -307,21 +307,33 @@ class DoctorLabReport(models.Model):
             if rec.bill_type == 'others':
                 rec.others_doctor = rec.doctor_id
 
-    @api.depends('others_doctor', 'user_ide', 'user_ide.admission_boolean', 'user_ide.status', 'user_ide.admitted_date', 'user_ide.doctor', 'user_ide.doc_name', 'patient_id', 'date', 'bill_type')
+    # Do NOT depend on user_ide.doc_name / user_ide.doctor: same-day revisit must not
+    # recompute older lab bills. Only new bills resolve the doctor.
+    @api.depends('others_doctor', 'user_ide', 'user_ide.admission_boolean', 'user_ide.status',
+                 'user_ide.admitted_date', 'patient_id', 'date', 'bill_type')
     def _compute_doctor_name(self):
         for rec in self:
             # Others: only show the doctor saved on the bill (never auto-clear)
             if rec.bill_type == 'others':
                 rec.doctor_id = rec.others_doctor
                 continue
-            # 1. ABSOLUTE HISTORICAL LOCK: If patient is discharged and we HAVE a doctor, never change for IP bills.
+
+            # Existing bill with a stored doctor: never overwrite (same-day revisit safe).
+            # Existing bill with empty doctor: allow one-time fill below (restore wiped names).
+            if isinstance(rec.id, int):
+                self.env.cr.execute(
+                    'SELECT doctor_id FROM doctor_lab_report WHERE id = %s',
+                    (rec.id,),
+                )
+                row = self.env.cr.fetchone()
+                if row and row[0]:
+                    rec.doctor_id = row[0]
+                    continue
+
+            # ABSOLUTE HISTORICAL LOCK: If patient is discharged and we HAVE a doctor, never change for IP bills.
             if rec.doctor_id and rec.user_ide and rec.user_ide.status == 'discharged':
                 if rec.bill_type == 'admitted':
                     continue
-
-            # 2. Status Lock: If paid, don't change.
-            if rec.status == 'paid' and rec.doctor_id:
-                continue
 
             doctor = False
             if rec.user_ide and rec.date:
@@ -410,7 +422,11 @@ class DoctorLabReport(models.Model):
                     if appt and appt.doctor_ids:
                         doctor = appt.doctor_ids[0].id
 
-            rec.doctor_id = doctor
+            # Never blank out an existing row when lookup fails (upgrade wipe guard).
+            if doctor:
+                rec.doctor_id = doctor
+            elif not isinstance(rec.id, int):
+                rec.doctor_id = False
 
     def action_cancel(self):
         for rec in self:
