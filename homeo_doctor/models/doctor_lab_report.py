@@ -11,6 +11,10 @@ import logging
 _logger = logging.getLogger(__name__)
 
 
+# Bills before this date keep the legacy doctor lookup. Bills on/after use appointment_date.
+DOCTOR_LOOKUP_CUTOFF = date(2026, 12, 9)
+
+
 class DoctorLabReport(models.Model):
     _name = 'doctor.lab.report'
     _description = 'Doctor Lab Report'
@@ -128,6 +132,56 @@ class DoctorLabReport(models.Model):
         ], limit=1)
         return employee.id
 
+    def _find_op_consultation(self, patient, bill_date):
+        """Match OP consultation by appointment_date (not internal `date`).
+
+        Internal `date` can freeze to the wrong day when revisits share the same
+        create-day default; appointment_date is the visit day used for doctor.
+        """
+        Registration = self.env['patient.registration']
+        base = [
+            '|', ('user_id', '=', patient.id), ('patient_id', '=', patient.id),
+            ('status', 'not in', ['admitted', 'proceed_discharge', 'cancelled']),
+        ]
+        # Prefer exact appointment day for this bill
+        reg = Registration.search(
+            base + [('appointment_date', '=', bill_date)],
+            order='id desc', limit=1,
+        )
+        if not reg:
+            # Else latest consultation on/before bill date
+            reg = Registration.search(
+                base + [('appointment_date', '<=', bill_date)],
+                order='appointment_date desc, id desc', limit=1,
+            )
+        return reg
+
+    def _doctor_from_consultation(self, reg):
+        if not reg:
+            return False
+        if reg.doctor:
+            return reg.doctor.id
+        if reg.doctor_id:
+            f_doc = self.env['doctor.profile'].search([('name', '=', reg.doctor_id)], limit=1)
+            if f_doc:
+                return f_doc.id
+        return False
+
+    def _legacy_onchange_consultation(self, patient, bill_date):
+        """Pre-2026-12-09 onchange lookup. Frozen so historical bills do not change."""
+        return self.env['patient.registration'].search([
+            '|', ('user_id', '=', patient.id), ('patient_id', '=', patient.id),
+            ('date', '<=', bill_date),
+            ('status', 'not in', ['admitted', 'proceed_discharge']),
+        ], order='date desc', limit=1)
+
+    def _legacy_compute_consultation(self, patient, bill_date):
+        """Pre-2026-12-09 compute lookup. Frozen so historical bills do not change."""
+        return self.env['patient.registration'].search([
+            ('patient_id', '=', patient.id),
+            ('date', '<=', bill_date),
+        ], order='date desc', limit=1)
+
     @api.onchange('user_ide', 'date', 'bill_type')
     def _onchange_mrd_no_update_doctor(self):
         for rec in self:
@@ -200,25 +254,14 @@ class DoctorLabReport(models.Model):
                 
                 # Fallback / OP Logic
                 if not doctor:
-                    reg = self.env['patient.registration'].search([
-                        '|', ('user_id', '=', rec.user_ide.id), ('patient_id', '=', rec.user_ide.id),
-                        ('date', '<=', bill_date),
-                        ('status', 'not in', ['admitted', 'proceed_discharge'])
-                    ], order='date desc', limit=1)
-                    if reg:
-                        # Priority: Many2one first, then search by name from doctor_id (Char)
-                        target_doctor = reg.doctor.id
-                        if not target_doctor and reg.doctor_id:
-                            f_doc = self.env['doctor.profile'].search([('name', '=', reg.doctor_id)], limit=1)
-                            if f_doc: target_doctor = f_doc.id
-                        
-                        if target_doctor:
-                            print(f"DEBUG: Lab {rec.id} found Revisit Doctor ID {target_doctor}")
-                            doctor = target_doctor
-                        else:
-                            print(f"DEBUG: Lab {rec.id} Revisit found but NO doctor ID/name")
+                    if bill_date < DOCTOR_LOOKUP_CUTOFF:
+                        # Frozen legacy path for bills before 2026-12-09.
+                        reg = rec._legacy_onchange_consultation(rec.user_ide, bill_date)
                     else:
-                        print(f"DEBUG: Lab {rec.id} falling back to Master Doctor context")
+                        reg = rec._find_op_consultation(rec.user_ide, bill_date)
+                        if reg and not rec.patient_id:
+                            rec.patient_id = reg.id
+                    doctor = rec._doctor_from_consultation(reg)
 
                 # Master Record Fallback (Context-specific)
                 if not doctor:
@@ -232,7 +275,8 @@ class DoctorLabReport(models.Model):
                         ('patient_id', '=', rec.user_ide.id),
                         ('appointment_date', '<=', bill_date),
                         ('status', '=', 'confirmed')
-                    ], order='appointment_date desc', limit=1)
+                    ], order=('appointment_date desc' if bill_date < DOCTOR_LOOKUP_CUTOFF
+                              else 'appointment_date desc, id desc'), limit=1)
                     if appt and appt.doctor_ids:
                         doctor = appt.doctor_ids[0].id
 
@@ -341,12 +385,14 @@ class DoctorLabReport(models.Model):
                 
                 # OP Logic
                 if not doctor:
-                    reg = self.env['patient.registration'].search([
-                        ('patient_id', '=', rec.user_ide.id),
-                        ('date', '<=', bill_date)
-                    ], order='date desc', limit=1)
-                    if reg and reg.doctor:
-                        doctor = reg.doctor.id
+                    if bill_date < DOCTOR_LOOKUP_CUTOFF:
+                        # Frozen legacy path for bills before 2026-12-09.
+                        reg = rec._legacy_compute_consultation(rec.user_ide, bill_date)
+                        if reg and reg.doctor:
+                            doctor = reg.doctor.id
+                    else:
+                        reg = rec._find_op_consultation(rec.user_ide, bill_date)
+                        doctor = rec._doctor_from_consultation(reg)
 
                 if not doctor:
                     if rec.user_ide.doctor:
@@ -359,7 +405,8 @@ class DoctorLabReport(models.Model):
                         ('patient_id', '=', rec.user_ide.id),
                         ('appointment_date', '<=', bill_date),
                         ('status', '=', 'confirmed')
-                    ], order='appointment_date desc', limit=1)
+                    ], order=('appointment_date desc' if bill_date < DOCTOR_LOOKUP_CUTOFF
+                              else 'appointment_date desc, id desc'), limit=1)
                     if appt and appt.doctor_ids:
                         doctor = appt.doctor_ids[0].id
 
@@ -641,14 +688,14 @@ class DoctorLabReport(models.Model):
                     self.bill_type = 'op'
                     self.mode_of_payment = 'cash'
 
-                # Optionally, if you want to link to patient registration
-                # patient_registration = self.env['patient.registration'].search([
-                #     ('name', '=', patient_reg.patient_id),
-                #     ('phone_number', '=', patient_reg.phone_number)
-                # ], limit=1)
-
-                # if patient_registration:
-                #     self.patient_id = patient_registration.id
+                # Link consultation for this bill date via appointment_date.
+                # Do not relink or alter bills dated before the cutoff.
+                bill_date = self.date or fields.Date.context_today(self)
+                if isinstance(bill_date, datetime):
+                    bill_date = bill_date.date()
+                if bill_date >= DOCTOR_LOOKUP_CUTOFF:
+                    consultation = self._find_op_consultation(self.user_ide, bill_date)
+                    self.patient_id = consultation.id if consultation else False
             else:
                 # Reset fields if no patient found
                 self.register_visible = True

@@ -9,6 +9,10 @@ from odoo.exceptions import ValidationError, _logger, UserError
 import math
 
 
+# Bills before this date keep the legacy doctor lookup. Bills on/after use appointment_date.
+DOCTOR_LOOKUP_CUTOFF = date(2026, 12, 9)
+
+
 class PharmacyDescription(models.Model):
     _name = 'pharmacy.description'
     _description = 'Pharmacy Description'
@@ -91,6 +95,50 @@ class PharmacyDescription(models.Model):
         ], limit=1)
         return employee.id
 
+    def _find_op_consultation(self, patient, bill_date):
+        """Match OP consultation by appointment_date (not internal `date`)."""
+        Registration = self.env['patient.registration']
+        base = [
+            '|', ('user_id', '=', patient.id), ('patient_id', '=', patient.id),
+            ('status', 'not in', ['admitted', 'proceed_discharge', 'cancelled']),
+        ]
+        reg = Registration.search(
+            base + [('appointment_date', '=', bill_date)],
+            order='id desc', limit=1,
+        )
+        if not reg:
+            reg = Registration.search(
+                base + [('appointment_date', '<=', bill_date)],
+                order='appointment_date desc, id desc', limit=1,
+            )
+        return reg
+
+    def _doctor_from_consultation(self, reg):
+        if not reg:
+            return False
+        if reg.doctor:
+            return reg.doctor.id
+        if reg.doctor_id:
+            f_doc = self.env['doctor.profile'].search([('name', '=', reg.doctor_id)], limit=1)
+            if f_doc:
+                return f_doc.id
+        return False
+
+    def _legacy_op_consultation(self, patient, bill_date):
+        """Pre-2026-12-09 OP lookup. Kept frozen so historical bills do not change."""
+        return self.env['patient.registration'].search([
+            '|', ('user_id', '=', patient.id), ('patient_id', '=', patient.id),
+            ('date', '<=', bill_date),
+        ], order='date desc', limit=1)
+
+    def _legacy_fallback_consultation(self, patient, bill_date):
+        """Pre-2026-12-09 fallback lookup. Kept frozen so historical bills do not change."""
+        return self.env['patient.registration'].search([
+            ('patient_id', '=', patient.id),
+            ('date', '<=', bill_date),
+            ('status', 'not in', ['admitted', 'proceed_discharge']),
+        ], order='date desc', limit=1)
+
     def _inverse_others_doctor(self):
         for rec in self:
             if rec.op_category == 'others':
@@ -140,36 +188,34 @@ class PharmacyDescription(models.Model):
                 if isinstance(bill_date, datetime):
                     bill_date = bill_date.date()
 
-                # ── OP SAME-DATE PRIORITY ──────────────────────────────────
-                # If this is an OP bill on the same date as the patient
-                # registration, always follow the current doc_name on patient.reg.
-                # This makes changing doc_name on patient.reg immediately
-                # update all same-date unpaid OP bills.
+                # ── OP: match consultation by appointment_date ─────────────
                 if rec.op_category == 'op':
-                    # Search for the latest consultation (Revisit) on or before bill date
-                    # Checking both user_id and patient_id to be safe
-                    reg_log = self.env['patient.registration'].search([
-                        '|', ('user_id', '=', rec.uhid_id.id), ('patient_id', '=', rec.uhid_id.id),
-                        ('date', '<=', bill_date)
-                    ], order='date desc', limit=1)
-                    
-                    if reg_log:
-                        # Try Many2one first, then search by name from Char field
-                        target_doctor = reg_log.doctor.id
-                        if not target_doctor and reg_log.doctor_id:
-                            found_doctor = self.env['doctor.profile'].search([('name', '=', reg_log.doctor_id)], limit=1)
-                            if found_doctor:
-                                target_doctor = found_doctor.id
-                        
-                        if target_doctor:
-                           # print(f"DEBUG: Pharmacy {rec.id} found Revisit Doctor ID {target_doctor} from {reg_log.date}")
-                            rec.doctor_name = target_doctor
-                        else:
-                            print(f"DEBUG: Pharmacy {rec.id} Revisit found but no doctor ID/name")
-                            rec.doctor_name = rec.uhid_id.doc_name.id
-                    else:
-                        print(f"DEBUG: Pharmacy {rec.id} no Revisit found, using Master Doctor")
-                        rec.doctor_name = rec.uhid_id.doc_name.id
+                    if bill_date < DOCTOR_LOOKUP_CUTOFF:
+                        # Frozen legacy path for bills before 2026-12-09.
+                        reg_log = rec._legacy_op_consultation(rec.uhid_id, bill_date)
+                        doctor = rec._doctor_from_consultation(reg_log)
+                        if not doctor and rec.uhid_id.doc_name:
+                            doctor = rec.uhid_id.doc_name.id
+                        rec.doctor_name = doctor
+                        continue
+                    # Linked consultation first (if set)
+                    if rec.patient_id and rec.patient_id.doctor:
+                        doctor = rec.patient_id.doctor.id
+                    if not doctor:
+                        reg_log = rec._find_op_consultation(rec.uhid_id, bill_date)
+                        doctor = rec._doctor_from_consultation(reg_log)
+                    if not doctor:
+                        appt = self.env['patient.appointment'].search([
+                            ('patient_id', '=', rec.uhid_id.id),
+                            ('appointment_date', '<=', bill_date),
+                            ('status', '=', 'confirmed')
+                        ], order='appointment_date desc, id desc', limit=1)
+                        if appt and appt.doctor_ids:
+                            doctor = appt.doctor_ids[0].id
+                    if not doctor:
+                        doctor = (rec.uhid_id.doc_name.id if rec.uhid_id.doc_name
+                                  else (rec.uhid_id.doctor.id if rec.uhid_id.doctor else False))
+                    rec.doctor_name = doctor
                     continue
 
                 # ── IP LOGIC ───────────────────────────────────────────────
@@ -195,20 +241,17 @@ class PharmacyDescription(models.Model):
                         if historical_admission and historical_admission.doctor:
                             doctor = historical_admission.doctor.id
                 
-                # ── OP FALLBACK CHAIN ──────────────────────────────────────
+                # ── FALLBACK CHAIN ─────────────────────────────────────────
                 if not doctor:
                     if rec.patient_id and rec.patient_id.doctor:
                         doctor = rec.patient_id.doctor.id
 
-                # 4️⃣ Priority 4: Look for any OP consultation for this date (EXCLUDING IP sessions)
                 if not doctor:
-                    reg = self.env['patient.registration'].search([
-                        ('patient_id', '=', rec.uhid_id.id),
-                        ('date', '<=', bill_date),
-                        ('status', 'not in', ['admitted', 'proceed_discharge'])
-                    ], order='date desc', limit=1)
-                    if reg and reg.doctor:
-                        doctor = reg.doctor.id
+                    if bill_date < DOCTOR_LOOKUP_CUTOFF:
+                        reg = rec._legacy_fallback_consultation(rec.uhid_id, bill_date)
+                    else:
+                        reg = rec._find_op_consultation(rec.uhid_id, bill_date)
+                    doctor = rec._doctor_from_consultation(reg)
 
                 if not doctor:
                     if rec.uhid_id.doc_name:
@@ -221,7 +264,8 @@ class PharmacyDescription(models.Model):
                         ('patient_id', '=', rec.uhid_id.id),
                         ('appointment_date', '<=', bill_date),
                         ('status', '=', 'confirmed')
-                    ], order='appointment_date desc', limit=1)
+                    ], order=('appointment_date desc' if bill_date < DOCTOR_LOOKUP_CUTOFF
+                              else 'appointment_date desc, id desc'), limit=1)
                     if appt and appt.doctor_ids:
                         doctor = appt.doctor_ids[0].id
 
@@ -304,8 +348,14 @@ class PharmacyDescription(models.Model):
                 self.op_category = 'op'
                 self.payment_mathod = 'cash'
 
-            # self.patient_age = self.uhid_id.age
-            # self.patient_gender = self.uhid_id.gender
+            # Link consultation for this bill date via appointment_date.
+            # Do not relink or alter bills dated before the cutoff.
+            bill_date = self.date or fields.Date.context_today(self)
+            if isinstance(bill_date, datetime):
+                bill_date = bill_date.date()
+            if bill_date >= DOCTOR_LOOKUP_CUTOFF:
+                consultation = self._find_op_consultation(self.uhid_id, bill_date)
+                self.patient_id = consultation.id if consultation else False
 
     @api.onchange('paid_amount')
     def _onchange_paymode(self):
