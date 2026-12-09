@@ -690,7 +690,7 @@ class DoctorBillingReportWizard(models.TransientModel):
         if not self._sql_op_registration_sum(result, from_date, to_date, doctor_id):
             consults = self.env['patient.reg'].search([
                 ('time', '>=', from_date), ('time', '<=', to_date),
-                ('status', '!=', 'cancelled'),
+            ('status', '!=', 'cancelled'),
             ] + ([('doc_name', '=', doctor_id)] if doctor_id else []))
             for rec in consults:
                 doctor_obj = rec.doc_name or rec.doctor
@@ -702,7 +702,7 @@ class DoctorBillingReportWizard(models.TransientModel):
         if not self._sql_revisit_sum(result, from_date, to_date, doctor_id):
             rev = self.env['patient.appointment'].search([
                 ('appointment_date', '>=', from_date), ('appointment_date', '<=', to_date),
-                ('status', '!=', 'cancelled'),
+            ('status', '!=', 'cancelled'),
             ] + ([('doctor_ids', '=', doctor_id)] if doctor_id else []))
             for rec in rev:
                 if rec.doctor_ids:

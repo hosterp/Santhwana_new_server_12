@@ -52,8 +52,7 @@ class AudiologyCollectionReportWizard(models.TransientModel):
             bills = bills.filtered(lambda b: b.doctor.id == self.doctor_id.id)
 
         for bill in bills:
-            # Use total_amount which already includes rent and subtracts discount/advance.
-            # Do NOT add rent/discount as separate lines — that causes double-counting.
+            # Use total_amount (lines + rent − discount − advance).
             bill_label = ', '.join(
                 line.particulars.name for line in bill.general_bill_line_ids if line.particulars
             ) or 'Audiology'
@@ -124,8 +123,8 @@ class ReportAudiologyCollection(models.AbstractModel):
         if doctor_id:
             records = records.filtered(lambda r: r.doctor.id == doctor_id)
 
-        # Doctor-wise: one row per bill using audiology.billing total_amount
-        # (same Total Amount as the billing form: lines + rent − discount − advance).
+        # Doctor-wise: one row per bill using total_amount
+        # (lines + rent − discount − advance).
         grouped = {}
         for rec in records:
             bill_date = rec.bill_date.strftime('%d/%m/%Y') if rec.bill_date else ''

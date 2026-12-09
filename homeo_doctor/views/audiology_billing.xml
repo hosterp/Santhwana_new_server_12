@@ -326,7 +326,7 @@
                                         <div class="lab_card_value"><field name="discount" nolabel="1"/></div>
                                     </div>
                                     <div class="lab_card">
-                                        <div class="lab_card_label">Advance</div>
+                                        <div class="lab_card_label">Advance Amount</div>
                                         <div class="lab_card_value"><field name="advance_amount" nolabel="1"/></div>
                                     </div>
                                     <div class="lab_card">
@@ -444,6 +444,7 @@
                     <field name="gender"/>
                     <field name="doctor"/>
                     <field name="mode_pay"/>
+                    <field name="advance_amount"/>
                     <field name="total_amount"/>
                     <field name="status" string="Payment Status"/>
                 </tree>

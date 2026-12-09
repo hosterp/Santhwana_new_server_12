@@ -2143,7 +2143,7 @@ class AudiologyBilling(models.Model):
     total_qty = fields.Char(string='Total Qty', compute="_compute_totals")
     total_tax = fields.Char(string='Total Tax')
     total_amount = fields.Float(string='Total Amount', compute='_compute_totals')
-    discount_type = fields.Selection([('amount', 'Amount'), ('percentage', 'Percentage')], default='percentage')
+    discount_type = fields.Selection([('amount', 'Amount'), ('percentage', 'Percentage')], default='amount')
     discount = fields.Integer(string='Discount')
     oc_type = fields.Selection([('amount', 'Amount'), ('percentage', 'Percentage')], default='amount',
                                string='O.C Type')
@@ -2399,19 +2399,19 @@ class AudiologyBilling(models.Model):
         if self.observation:
             self.observation_status = 'discharge'
 
-    @api.onchange('discount', 'discount_type', 'total_amount')
+    @api.onchange('discount', 'discount_type', 'net_amount')
     def _onchange_discount(self):
-        """Calculate discount amount and net payable amount based on discount"""
-        if self.total_amount:
+        """Keep discount_amount in sync; totals are computed in _compute_totals."""
+        base = self.net_amount or 0
+        if base:
             if self.discount_type == 'percentage' and self.discount:
-                self.discount_amount = (self.total_amount * self.discount) / 100
+                self.discount_amount = (base * self.discount) / 100
             elif self.discount_type == 'amount' and self.discount:
                 self.discount_amount = self.discount
             else:
                 self.discount_amount = 0
-
-            # Calculate net amount (payable amount after discount)
-            self.net_amount = self.total_amount - self.discount_amount
+        else:
+            self.discount_amount = 0
 
     # def action_create_admission(self):
     #     admitted_any = False
@@ -2530,10 +2530,11 @@ class AudiologyBilling(models.Model):
     def onchange_amount_paid(self):
         for rec in self:
             if not rec.payment_method_split:
-                if (rec.amount_paid < rec.net_amount and rec.amount_paid > 0):
-                    rec.balance = rec.net_amount - rec.amount_paid
-                elif (rec.amount_paid > rec.net_amount and rec.amount_paid > 0):
-                    rec.balance = rec.amount_paid - rec.net_amount
+                # total_amount is payable (after discount/advance)
+                if (rec.amount_paid < rec.total_amount and rec.amount_paid > 0):
+                    rec.balance = rec.total_amount - rec.amount_paid
+                elif (rec.amount_paid > rec.total_amount and rec.amount_paid > 0):
+                    rec.balance = rec.amount_paid - rec.total_amount
                 else:
                     rec.balance = 0
 
@@ -2543,7 +2544,7 @@ class AudiologyBilling(models.Model):
             cash = rec.cash_amount or 0.0
             upi = rec.upi_amount or 0.0
             card = rec.card_amount or 0.0
-            total = rec.net_amount or 0.0
+            total = rec.total_amount or 0.0
 
             rec.amount_paid = int(cash + upi + card)
             rec.balance = int(total - (cash + upi + card))
@@ -2580,22 +2581,24 @@ class AudiologyBilling(models.Model):
         # }
 
     @api.depends('general_bill_line_ids.quantity', 'general_bill_line_ids.total_amt', 'general_bill_line_ids.tax',
-                 'rent',  'discount', 'advance_amount')
+                 'rent', 'discount', 'discount_type', 'advance_amount')
     def _compute_totals(self):
         for record in self:
             record.total_item = len(record.general_bill_line_ids)
             record.total_qty = sum(record.general_bill_line_ids.mapped('quantity'))
-            record.total_amount = sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent
-            original = sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent
-            discount = record.discount or 0
-            advance = record.advance_amount or 0
-
-            record.total_amount = original - discount - advance
-
+            original = sum(record.general_bill_line_ids.mapped('total_amt')) + (record.rent or 0)
+            # Net Amount = gross (line items + rent)
+            record.net_amount = original
             record.total_tax = sum(
                 line.tax.tax * line.total_amt / 100 for line in record.general_bill_line_ids if line.tax)
 
-            record.net_amount = sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent
+            if record.discount_type == 'percentage' and record.discount:
+                discount_amt = (original * record.discount) / 100.0
+            else:
+                discount_amt = record.discount or 0
+            advance = record.advance_amount or 0
+            # Total Amount = payable after discount and advance
+            record.total_amount = original - discount_amt - advance
 
     total_rent_amount = fields.Float(string='Total Rent Amount', compute='_compute_rent_amount')
 
