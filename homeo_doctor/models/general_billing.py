@@ -27,6 +27,7 @@ _logger = logging.getLogger(__name__)
 
 class GeneralBilling(models.Model):
     _name = 'general.billing'
+    _inherit = ['doctor.freeze.mixin']
     _description = 'General Billing'
     _rec_name = 'bill_number'
     _order = "fiscal_year_end desc, bill_sequence desc"
@@ -41,7 +42,7 @@ class GeneralBilling(models.Model):
     bill_date = fields.Date(string='Bill Date', default=fields.Date.context_today)
     op_category = fields.Many2one('op.category', string='OP Category')
     doctor = fields.Many2one('doctor.profile', string='Doctor', compute="_compute_doctor_name",
-                             inverse='_inverse_others_doctor', store=True, readonly=False)
+                             inverse='_inverse_others_doctor', readonly=False)
     others_doctor = fields.Many2one('doctor.profile', string='Others Doctor', copy=False)
     department = fields.Many2one('general.department', string='Department')
     particulars = fields.Many2one('general.dept.costing', string='Select Particulars')
@@ -252,21 +253,19 @@ class GeneralBilling(models.Model):
             if rec.bill_type == 'others':
                 rec.others_doctor = rec.doctor
 
-    @api.depends('others_doctor', 'mrd_no', 'mrd_no.admission_boolean', 'mrd_no.status', 'mrd_no.admitted_date', 'bill_date', 'bill_type')
+    @api.depends('others_doctor', 'mrd_no', 'mrd_no.admission_boolean', 'mrd_no.status', 'mrd_no.admitted_date', 'bill_date', 'bill_type', 'doctor_freeze', 'doctor_frozen')
     def _compute_doctor_name(self):
         for rec in self:
+            # Bill created on/after the cut-off: use the doctor saved with the bill.
+            if rec.doctor_frozen:
+                rec.doctor = rec.doctor_freeze
+                continue
+
             # Others: keep the doctor selected on the bill (OP/IP unchanged)
             if rec.bill_type == 'others':
                 rec.doctor = rec.others_doctor
                 continue
 
-            # Existing bill with stored doctor: never overwrite on revisit/recompute.
-            if isinstance(rec.id, int):
-                self.env.cr.execute('SELECT doctor FROM %s WHERE id = %%s' % self._table, (rec.id,))
-                row = self.env.cr.fetchone()
-                if row and row[0]:
-                    rec.doctor = row[0]
-                    continue
             # 1. Historical Lock: If bill is finalized (paid/discharged/cancelled), never recompute doctor.
             if rec.doctor and rec.status in ['paid', 'discharge', 'cancelled']:
                 continue
@@ -666,10 +665,13 @@ class GeneralBilling(models.Model):
             formatted_seq = str(sequence_number).zfill(4)
             vals['bill_number'] = f"{formatted_seq}/{year_range}"
 
-        return super(GeneralBilling, self).create(vals)
+        record = super(GeneralBilling, self).create(vals)
+        record._freeze_doctor_on_create()
+        return record
 
     def write(self, vals):
         res = super(GeneralBilling, self).write(vals)
+        self._sync_doctor_freeze(vals)
         for record in self:
             # Sync back to patient.reg if details changed in the bill
             if record.mrd_no and ('patient_name' in vals or 'mobile' in vals or 'age' in vals or 'gender' in vals):
@@ -750,6 +752,7 @@ class GeneralBillLine(models.Model):
 
 class IPPartBilling(models.Model):
     _name = 'ip.part.billing'
+    _inherit = ['doctor.freeze.mixin']
     _description = 'IP Part Billing'
     _rec_name = 'mrd_no'
     # _order = 'bill_number desc'
@@ -779,7 +782,7 @@ class IPPartBilling(models.Model):
     mobile = fields.Char(string='Mobile')
     bill_date = fields.Datetime(string='Bill Date', default=lambda self: datetime.today())
     op_category = fields.Many2one('op.category', string='OP Category')
-    doctor = fields.Many2one('doctor.profile', string='Doctor', compute="_compute_doctor_name_ip", store=True, readonly=False)
+    doctor = fields.Many2one('doctor.profile', string='Doctor', compute="_compute_doctor_name_ip", readonly=False)
 
     @api.onchange('mrd_no', 'bill_date')
     def _onchange_mrd_no_update_doctor_ip(self):
@@ -839,17 +842,14 @@ class IPPartBilling(models.Model):
             elif not isinstance(rec.id, int):
                 rec.doctor = False
 
-    @api.depends('mrd_no', 'mrd_no.admission_boolean', 'mrd_no.status', 'mrd_no.admitted_date', 'bill_date')
+    @api.depends('mrd_no', 'mrd_no.admission_boolean', 'mrd_no.status', 'mrd_no.admitted_date', 'bill_date', 'doctor_freeze', 'doctor_frozen')
     def _compute_doctor_name_ip(self):
         for rec in self:
+            # Bill created on/after the cut-off: use the doctor saved with the bill.
+            if rec.doctor_frozen:
+                rec.doctor = rec.doctor_freeze
+                continue
 
-            # Existing bill with stored doctor: never overwrite on revisit/recompute.
-            if isinstance(rec.id, int):
-                self.env.cr.execute('SELECT doctor FROM %s WHERE id = %%s' % self._table, (rec.id,))
-                row = self.env.cr.fetchone()
-                if row and row[0]:
-                    rec.doctor = row[0]
-                    continue
             # 1. Standard Guard: Locked if explicitly paid.
             if rec.status == 'paid' and rec.doctor:
                 continue
@@ -939,6 +939,7 @@ class IPPartBilling(models.Model):
 
     def write(self, vals):
         res = super(IPPartBilling, self).write(vals)
+        self._sync_doctor_freeze(vals)
         for record in self:
             # Sync back to patient.reg if details changed in the bill
             if record.mrd_no and ('patient_name' in vals or 'mobile' in vals or 'age' in vals or 'gender' in vals):
@@ -1338,7 +1339,9 @@ class IPPartBilling(models.Model):
             year_range = f"{start_year % 100:02d}-{end_year % 100:02d}"
             vals['bill_number'] = f"{sequence_number}/{year_range}"
 
-        return super(IPPartBilling, self).create(vals)
+        record = super(IPPartBilling, self).create(vals)
+        record._freeze_doctor_on_create()
+        return record
 
     @api.onchange('department')
     def _onchange_department(self):
@@ -1395,6 +1398,7 @@ class IPPartBillLine(models.Model):
 
 class CasualityBilling(models.Model):
     _name = 'casuality.billing'
+    _inherit = ['doctor.freeze.mixin']
     _description = 'Casuality Billing'
     _rec_name = 'mrd_no'
     # _order = 'bill_number desc'
@@ -1410,7 +1414,7 @@ class CasualityBilling(models.Model):
     bill_date = fields.Date(string='Bill Date', default=fields.Date.context_today)
     op_category = fields.Many2one('op.category', string='OP Category')
     doctor = fields.Many2one('doctor.profile', string='Doctor', compute="_compute_doctor_name",
-                             inverse='_inverse_others_doctor', store=True, readonly=False)
+                             inverse='_inverse_others_doctor', readonly=False)
     others_doctor = fields.Many2one('doctor.profile', string='Others Doctor', copy=False)
     department = fields.Many2one('general.department', string='Department')
     particulars = fields.Many2one('general.dept.costing', string='Select Particulars')
@@ -1468,9 +1472,10 @@ class CasualityBilling(models.Model):
     card_amount = fields.Float(string="Card Amount")
 
     def write(self, vals):
-        if self.env.context.get('no_sync'):
-            return super(CasualityBilling, self).write(vals)
         res = super(CasualityBilling, self).write(vals)
+        self._sync_doctor_freeze(vals)
+        if self.env.context.get('no_sync'):
+            return res
         patient_fields = {'patient_name', 'mobile', 'age', 'gender'}
         if patient_fields & set(vals.keys()):
             for rec in self:
@@ -1640,20 +1645,18 @@ class CasualityBilling(models.Model):
             if rec.bill_type == 'others':
                 rec.others_doctor = rec.doctor
 
-    @api.depends('others_doctor', 'mrd_no', 'mrd_no.admission_boolean', 'mrd_no.admitted_date', 'bill_date', 'bill_type')
+    @api.depends('others_doctor', 'mrd_no', 'mrd_no.admission_boolean', 'mrd_no.admitted_date', 'bill_date', 'bill_type', 'doctor_freeze', 'doctor_frozen')
     def _compute_doctor_name(self):
         for rec in self:
+            # Bill created on/after the cut-off: use the doctor saved with the bill.
+            if rec.doctor_frozen:
+                rec.doctor = rec.doctor_freeze
+                continue
+
             if rec.bill_type == 'others':
                 rec.doctor = rec.others_doctor
                 continue
 
-            # Existing bill with stored doctor: never overwrite on revisit/recompute.
-            if isinstance(rec.id, int):
-                self.env.cr.execute('SELECT doctor FROM %s WHERE id = %%s' % self._table, (rec.id,))
-                row = self.env.cr.fetchone()
-                if row and row[0]:
-                    rec.doctor = row[0]
-                    continue
             doctor = False
             if rec.mrd_no and rec.bill_date:
                 bill_date = rec.bill_date
@@ -2076,7 +2079,9 @@ class CasualityBilling(models.Model):
             formatted_seq = str(sequence_number).zfill(4)
             vals['bill_number'] = f"{formatted_seq}/{year_range}"
 
-        return super(CasualityBilling, self).create(vals)
+        record = super(CasualityBilling, self).create(vals)
+        record._freeze_doctor_on_create()
+        return record
 
     @api.onchange('department')
     def _onchange_department(self):
@@ -2154,6 +2159,7 @@ class CasualityBillLine(models.Model):
 
 class AudiologyBilling(models.Model):
     _name = 'audiology.billing'
+    _inherit = ['doctor.freeze.mixin']
     _description = 'Audiology Billing'
     _rec_name = 'mrd_no'
     # _order = 'bill_number desc'
@@ -2169,7 +2175,7 @@ class AudiologyBilling(models.Model):
     bill_date = fields.Date(string='Bill Date',default=fields.Date.context_today)
     op_category = fields.Many2one('op.category', string='OP Category')
     doctor = fields.Many2one('doctor.profile', string='Doctor', compute="_compute_doctor_name",
-                             inverse='_inverse_others_doctor', store=True, readonly=False)
+                             inverse='_inverse_others_doctor', readonly=False)
     others_doctor = fields.Many2one('doctor.profile', string='Others Doctor', copy=False)
     department = fields.Many2one('general.department', string='Department')
     particulars = fields.Many2one('general.dept.costing', string='Select Particulars')
@@ -2227,9 +2233,10 @@ class AudiologyBilling(models.Model):
     card_amount = fields.Float(string="Card Amount")
 
     def write(self, vals):
-        if self.env.context.get('no_sync'):
-            return super(AudiologyBilling, self).write(vals)
         res = super(AudiologyBilling, self).write(vals)
+        self._sync_doctor_freeze(vals)
+        if self.env.context.get('no_sync'):
+            return res
         patient_fields = {'patient_name', 'mobile', 'age', 'gender'}
         if patient_fields & set(vals.keys()):
             for rec in self:
@@ -2302,20 +2309,18 @@ class AudiologyBilling(models.Model):
             if rec.bill_type == 'others':
                 rec.others_doctor = rec.doctor
 
-    @api.depends('others_doctor', 'mrd_no', 'mrd_no.admission_boolean', 'mrd_no.admitted_date', 'bill_date', 'bill_type')
+    @api.depends('others_doctor', 'mrd_no', 'mrd_no.admission_boolean', 'mrd_no.admitted_date', 'bill_date', 'bill_type', 'doctor_freeze', 'doctor_frozen')
     def _compute_doctor_name(self):
         for rec in self:
+            # Bill created on/after the cut-off: use the doctor saved with the bill.
+            if rec.doctor_frozen:
+                rec.doctor = rec.doctor_freeze
+                continue
+
             if rec.bill_type == 'others':
                 rec.doctor = rec.others_doctor
                 continue
 
-            # Existing bill with stored doctor: never overwrite on revisit/recompute.
-            if isinstance(rec.id, int):
-                self.env.cr.execute('SELECT doctor FROM %s WHERE id = %%s' % self._table, (rec.id,))
-                row = self.env.cr.fetchone()
-                if row and row[0]:
-                    rec.doctor = row[0]
-                    continue
             doctor = False
             if rec.mrd_no and rec.bill_date:
                 bill_date = rec.bill_date
@@ -2801,7 +2806,9 @@ class AudiologyBilling(models.Model):
             formatted_seq = str(sequence_number).zfill(4)
             vals['bill_number'] = f"{formatted_seq}/{year_range}"
 
-        return super(AudiologyBilling, self).create(vals)
+        record = super(AudiologyBilling, self).create(vals)
+        record._freeze_doctor_on_create()
+        return record
 
     @api.onchange('department')
     def _onchange_department(self):
@@ -2861,6 +2868,7 @@ class audiologyBillLine(models.Model):
 
 class XRAYBilling(models.Model):
     _name = 'xray.billing'
+    _inherit = ['doctor.freeze.mixin']
     _description = 'X Ray Billing'
     _rec_name = 'mrd_no'
     # _order = 'bill_number desc'
@@ -2876,7 +2884,7 @@ class XRAYBilling(models.Model):
     bill_date = fields.Date(string='Bill Date',default=fields.Date.context_today)
     op_category = fields.Many2one('op.category', string='OP Category')
     doctor = fields.Many2one('doctor.profile', string='Doctor', compute="_compute_doctor_name",
-                             inverse='_inverse_others_doctor', store=True, readonly=False)
+                             inverse='_inverse_others_doctor', readonly=False)
     others_doctor = fields.Many2one('doctor.profile', string='Others Doctor', copy=False)
     department = fields.Many2one('general.department', string='Department')
     particulars = fields.Many2one('general.dept.costing', string='Select Particulars')
@@ -2936,9 +2944,10 @@ class XRAYBilling(models.Model):
         return self.env.ref('homeo_doctor.report_xray_bill_report').report_action(self)
 
     def write(self, vals):
-        if self.env.context.get('no_sync'):
-            return super(XRAYBilling, self).write(vals)
         res = super(XRAYBilling, self).write(vals)
+        self._sync_doctor_freeze(vals)
+        if self.env.context.get('no_sync'):
+            return res
         patient_fields = {'patient_name', 'mobile', 'age', 'gender'}
         if patient_fields & set(vals.keys()):
             for rec in self:
@@ -3010,22 +3019,20 @@ class XRAYBilling(models.Model):
             if rec.bill_type == 'others':
                 rec.others_doctor = rec.doctor
 
-    @api.depends('others_doctor', 'mrd_no', 'bill_date', 'bill_type')
+    @api.depends('others_doctor', 'mrd_no', 'bill_date', 'bill_type', 'doctor_freeze', 'doctor_frozen')
     def _compute_doctor_name(self):
         import logging
         _logger = logging.getLogger(__name__)
         for rec in self:
+            # Bill created on/after the cut-off: use the doctor saved with the bill.
+            if rec.doctor_frozen:
+                rec.doctor = rec.doctor_freeze
+                continue
+
             if rec.bill_type == 'others':
                 rec.doctor = rec.others_doctor
                 continue
 
-            # Existing bill with stored doctor: never overwrite on revisit/recompute.
-            if isinstance(rec.id, int):
-                self.env.cr.execute('SELECT doctor FROM %s WHERE id = %%s' % self._table, (rec.id,))
-                row = self.env.cr.fetchone()
-                if row and row[0]:
-                    rec.doctor = row[0]
-                    continue
             doctor_id = False
             if rec.mrd_no and rec.bill_date:
                 # 0️⃣ Setup Patient & Date Context
@@ -3482,7 +3489,9 @@ class XRAYBilling(models.Model):
             formatted_seq = str(sequence_number).zfill(4)
             vals['bill_number'] = f"{formatted_seq}/{year_range}"
 
-        return super(XRAYBilling, self).create(vals)
+        record = super(XRAYBilling, self).create(vals)
+        record._freeze_doctor_on_create()
+        return record
     @api.onchange('department')
     def _onchange_department(self):
         if self.department:

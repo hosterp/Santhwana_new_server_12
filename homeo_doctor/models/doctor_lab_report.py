@@ -17,7 +17,10 @@ DOCTOR_LOOKUP_CUTOFF = date(2026, 12, 9)
 
 class DoctorLabReport(models.Model):
     _name = 'doctor.lab.report'
+    _inherit = ['doctor.freeze.mixin']
     _description = 'Doctor Lab Report'
+    _doctor_field = 'doctor_id'
+    _doctor_date_field = 'date'
     _rec_name = 'report_reference'
     # _order = 'report_reference desc, date desc'
     # _order = 'date desc, report_reference desc'
@@ -32,7 +35,7 @@ class DoctorLabReport(models.Model):
     report_reference = fields.Char(string="Report Reference", readonly=True, default=lambda self: _('New'))
     date = fields.Date(string="Report Date", default=fields.Date.context_today)
     doctor_id = fields.Many2one('doctor.profile', string="Doctor", compute="_compute_doctor_name",
-                                inverse='_inverse_others_doctor', store=True, readonly=False)
+                                inverse='_inverse_others_doctor', readonly=False)
     others_doctor = fields.Many2one('doctor.profile', string='Others Doctor', copy=False)
     report_details = fields.Text(string="Report Details")
     attachment = fields.Binary(string="Result")
@@ -310,25 +313,19 @@ class DoctorLabReport(models.Model):
     # Do NOT depend on user_ide.doc_name / user_ide.doctor: same-day revisit must not
     # recompute older lab bills. Only new bills resolve the doctor.
     @api.depends('others_doctor', 'user_ide', 'user_ide.admission_boolean', 'user_ide.status',
-                 'user_ide.admitted_date', 'patient_id', 'date', 'bill_type')
+                 'user_ide.admitted_date', 'patient_id', 'date', 'bill_type',
+                 'doctor_freeze', 'doctor_frozen')
     def _compute_doctor_name(self):
         for rec in self:
+            # Bill created on/after the cut-off: use the doctor saved with the bill.
+            if rec.doctor_frozen:
+                rec.doctor_id = rec.doctor_freeze
+                continue
+
             # Others: only show the doctor saved on the bill (never auto-clear)
             if rec.bill_type == 'others':
                 rec.doctor_id = rec.others_doctor
                 continue
-
-            # Existing bill with a stored doctor: never overwrite (same-day revisit safe).
-            # Existing bill with empty doctor: allow one-time fill below (restore wiped names).
-            if isinstance(rec.id, int):
-                self.env.cr.execute(
-                    'SELECT doctor_id FROM doctor_lab_report WHERE id = %s',
-                    (rec.id,),
-                )
-                row = self.env.cr.fetchone()
-                if row and row[0]:
-                    rec.doctor_id = row[0]
-                    continue
 
             # ABSOLUTE HISTORICAL LOCK: If patient is discharged and we HAVE a doctor, never change for IP bills.
             if rec.doctor_id and rec.user_ide and rec.user_ide.status == 'discharged':
@@ -427,6 +424,17 @@ class DoctorLabReport(models.Model):
                 rec.doctor_id = doctor
             elif not isinstance(rec.id, int):
                 rec.doctor_id = False
+
+    @api.model
+    def create(self, vals):
+        record = super(DoctorLabReport, self).create(vals)
+        record._freeze_doctor_on_create()
+        return record
+
+    def write(self, vals):
+        res = super(DoctorLabReport, self).write(vals)
+        self._sync_doctor_freeze(vals)
+        return res
 
     def action_cancel(self):
         for rec in self:

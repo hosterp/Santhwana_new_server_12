@@ -15,7 +15,10 @@ DOCTOR_LOOKUP_CUTOFF = date(2026, 12, 9)
 
 class PharmacyDescription(models.Model):
     _name = 'pharmacy.description'
+    _inherit = ['doctor.freeze.mixin']
     _description = 'Pharmacy Description'
+    _doctor_field = 'doctor_name'
+    _doctor_date_field = 'date'
     # _order = 'date desc,bill_number desc'
     _order = "fiscal_year_end desc, bill_sequence desc"
     _rec_name = 'bill_number'
@@ -27,7 +30,7 @@ class PharmacyDescription(models.Model):
     phone_number = fields.Char(string="Phone Number")
     # bill_amount=fields.Integer(string='Bill Amount')
     doctor_name = fields.Many2one('doctor.profile', string='Doctor', compute="_compute_doctor_name",
-                                  inverse='_inverse_others_doctor', store=True, readonly=False)
+                                  inverse='_inverse_others_doctor', readonly=False)
     others_doctor = fields.Many2one('doctor.profile', string='Others Doctor', copy=False)
     date = fields.Date(string="Date", default=fields.Date.context_today)
     prescription_line_ids = fields.One2many('pharmacy.prescription.line', 'pharmacy_id', string="Prescriptions")
@@ -169,25 +172,19 @@ class PharmacyDescription(models.Model):
     # Do NOT depend on uhid_id.doc_name / uhid_id.doctor: same-day revisit must not
     # recompute older pharmacy bills. Only new bills resolve the doctor.
     @api.depends('others_doctor', 'uhid_id', 'uhid_id.admission_boolean', 'uhid_id.status',
-                 'uhid_id.admitted_date', 'patient_id', 'date', 'op_category')
+                 'uhid_id.admitted_date', 'patient_id', 'date', 'op_category',
+                 'doctor_freeze', 'doctor_frozen')
     def _compute_doctor_name(self):
         for rec in self:
+            # Bill created on/after the cut-off: use the doctor saved with the bill.
+            if rec.doctor_frozen:
+                rec.doctor_name = rec.doctor_freeze
+                continue
+
             # Others: only show the doctor saved on the bill (never auto-clear)
             if rec.op_category == 'others':
                 rec.doctor_name = rec.others_doctor
                 continue
-
-            # Existing bill with a stored doctor: never overwrite (same-day revisit safe).
-            # Existing bill with empty doctor: allow one-time fill below (restore wiped names).
-            if isinstance(rec.id, int):
-                self.env.cr.execute(
-                    'SELECT doctor_name FROM pharmacy_description WHERE id = %s',
-                    (rec.id,),
-                )
-                row = self.env.cr.fetchone()
-                if row and row[0]:
-                    rec.doctor_name = row[0]
-                    continue
 
             # Historical Guard: IP pharmacy records lock on discharge
             if rec.doctor_name and rec.uhid_id and rec.uhid_id.status == 'discharged':
@@ -464,6 +461,7 @@ class PharmacyDescription(models.Model):
 
             vals['bill_number'] = f"{seq_number}/{fiscal_suffix}"
         res = super(PharmacyDescription, self).create(vals)
+        res._freeze_doctor_on_create()
         res._process_payment()
 
         # # Ensure partner creation is only done if necessary
@@ -490,6 +488,7 @@ class PharmacyDescription(models.Model):
                     record._restore_all_lines_stock()
 
         res = super(PharmacyDescription, self).write(vals)
+        self._sync_doctor_freeze(vals)
         for record in self:
             record._process_payment()
             

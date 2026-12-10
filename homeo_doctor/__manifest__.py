@@ -3,7 +3,7 @@
 
 {
     'name': 'Homeo_Doctor1',
-    'version': '14.0.1.1',
+    'version': '14.0.1.2',
     'category': 'Sales/Sales',
     'summary': 'Hospital Management Software',
 
