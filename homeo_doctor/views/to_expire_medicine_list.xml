@@ -6,7 +6,8 @@
             <field name="arch" type="xml">
                 <form string="To Be Expire Medicine" create="false" delete="false">
                     <group>
-                        <field name="expiry_period" string="Expiring Days"/>
+                        <field name="expiry_period" string="Expiring Days"
+                                 options="{'no_create': True, 'no_open': True}"/>
                         <field name="line_count" string="Count" readonly="1"/>
                     </group>
                     <field name="line_ids" nolabel="1" limit="5000">
@@ -21,7 +22,8 @@
                         </tree>
                     </field>
                     <footer>
-                        <button name="action_show" type="object" string="Show" class="oe_highlight"/>
+                        <button name="action_show" type="object" string="Show" class="oe_highlight"
+                                help="Reload the list for the selected Expiring Days"/>
                         <button name="action_print_pdf" type="object" string="PDF" class="oe_highlight"/>
                         <button name="action_print_excel" type="object" string="Excel"/>
                         <button string="Close" class="btn-secondary" special="cancel"/>

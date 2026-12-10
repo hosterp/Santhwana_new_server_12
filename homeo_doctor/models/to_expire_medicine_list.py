@@ -72,24 +72,39 @@ class ToExpireMedicineList(models.TransientModel):
             }))
         return vals
 
-    def action_generate(self):
-        self.line_ids.unlink()
+    def _reload_lines(self, period):
+        """Keep this wizard on the selected period and rebuild its lines."""
+        self.ensure_one()
         entries = self.env['stock.entry'].search(
-            self._to_expire_domain(self.expiry_period), order='id')
+            self._to_expire_domain(period), order='id')
         self.write({
-            'line_ids': self._line_vals(entries),
+            'expiry_period': period or False,
+            'line_ids': [(5, 0, 0)] + self._line_vals(entries),
             'line_count': len(entries),
         })
+        return self
+
+    @api.model
+    def _build_wizard(self, period):
+        wizard = self.create({'expiry_period': period or False})
+        return wizard._reload_lines(period)
+
+    def action_generate(self):
+        for wizard in self:
+            wizard._reload_lines(wizard.expiry_period)
         return True
 
     @api.onchange('expiry_period')
     def _onchange_expiry_period(self):
+        period = self.expiry_period
         entries = self.env['stock.entry'].search(
-            self._to_expire_domain(self.expiry_period), order='id')
-        self.line_ids = self._line_vals(entries)
+            self._to_expire_domain(period), order='id')
+        self.line_ids = [(5, 0, 0)]
         self.line_count = len(entries)
+        self.line_ids = self._line_vals(entries)
 
     def _reopen(self):
+        self.ensure_one()
         return {
             'name': 'To Be Expire Medicine',
             'type': 'ir.actions.act_window',
@@ -98,29 +113,39 @@ class ToExpireMedicineList(models.TransientModel):
             'view_mode': 'form',
             'views': [(False, 'form')],
             'target': 'new',
+            'context': {
+                **dict(self.env.context),
+                'default_expiry_period': self.expiry_period or False,
+            },
         }
 
     def action_show(self):
         self.ensure_one()
-        self.action_generate()
+        # Reload in place so the selected days and count stay on this form
+        # after Show / PDF / Excel.
+        self._reload_lines(self.expiry_period)
         return self._reopen()
 
     @api.model
     def action_open_to_expire_medicine_list(self):
-        wizard = self.create({})
-        wizard.action_generate()
-        return wizard._reopen()
+        period = self.env.context.get('default_expiry_period') or False
+        return self._build_wizard(period)._reopen()
 
     def action_print_pdf(self):
         self.ensure_one()
-        self.action_generate()
+        period = self.expiry_period
+        # Reload on this same wizard so Count stays on the selected period,
+        # then use the normal report action (auto download, no new tab).
+        self._reload_lines(period)
         return self.env.ref(
             'homeo_doctor.action_report_to_expire_medicine_list'
         ).report_action(self)
 
     def action_print_excel(self):
         self.ensure_one()
-        self.action_generate()
+        period = self.expiry_period
+        self._reload_lines(period)
+
         output = io.BytesIO()
         workbook = xlsxwriter.Workbook(output, {'in_memory': True})
         sheet = workbook.add_worksheet('To Be Expire Medicine')
@@ -170,10 +195,11 @@ class ToExpireMedicineList(models.TransientModel):
             'res_id': self.id,
             'mimetype': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         })
+        # New tab download keeps this wizard open on the same filtered count.
         return {
             'type': 'ir.actions.act_url',
             'url': '/web/content/%s?download=true' % attachment.id,
-            'target': 'self',
+            'target': 'new',
         }
 
     @staticmethod

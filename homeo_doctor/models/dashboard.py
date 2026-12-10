@@ -308,6 +308,7 @@ class DashboardModel(models.Model):
             }
         elif self.name == 'Expired Medicines':
             return self.env['expired.medicine.list'].action_open_expired_medicine_list()
+
         elif self.name == 'Low Stock Medicines':
             query = """
                 SELECT id
