@@ -1,0 +1,114 @@
+<odoo>
+    <data>
+        <record id="view_to_expire_medicine_list_form" model="ir.ui.view">
+            <field name="name">to.expire.medicine.list.form</field>
+            <field name="model">to.expire.medicine.list</field>
+            <field name="arch" type="xml">
+                <form string="To Be Expire Medicine" create="false" delete="false">
+                    <group>
+                        <field name="expiry_period" string="Expiring Days"/>
+                        <field name="line_count" string="Count" readonly="1"/>
+                    </group>
+                    <field name="line_ids" nolabel="1" limit="5000">
+                        <tree string="To Be Expire Medicine" create="false" edit="false" delete="false"
+                              default_order="sl_no">
+                            <field name="sl_no" string="SL No"/>
+                            <field name="product_id" string="Medicine Name"/>
+                            <field name="manf_date" string="Manufacturing Date"/>
+                            <field name="exp_date" string="Expiry Date"/>
+                            <field name="quantity" string="Stock Quantity"/>
+                            <field name="batch" string="Batch Number"/>
+                        </tree>
+                    </field>
+                    <footer>
+                        <button name="action_show" type="object" string="Show" class="oe_highlight"/>
+                        <button name="action_print_pdf" type="object" string="PDF" class="oe_highlight"/>
+                        <button name="action_print_excel" type="object" string="Excel"/>
+                        <button string="Close" class="btn-secondary" special="cancel"/>
+                    </footer>
+                </form>
+            </field>
+        </record>
+
+        <template id="report_to_expire_medicine_list">
+            <t t-call="web.html_container">
+                <t t-foreach="docs" t-as="o">
+                    <t t-call="web.internal_layout">
+                        <div class="page">
+                            <h2 style="text-align:center;">To Be Expire Medicine</h2>
+                            <p t-if="o.expiry_period" style="text-align:center;">
+                                <strong>Expiring Days: </strong>
+                                <t t-esc="o._period_label()"/>
+                            </p>
+                            <table class="table table-sm" style="width:100%; border-collapse: collapse;">
+                                <thead>
+                                    <tr>
+                                        <th style="border:1px solid #000; text-align:center;">SL No</th>
+                                        <th style="border:1px solid #000;">Medicine Name</th>
+                                        <th style="border:1px solid #000; text-align:center;">Manufacturing Date</th>
+                                        <th style="border:1px solid #000; text-align:center;">Expiry Date</th>
+                                        <th style="border:1px solid #000; text-align:right;">Stock Quantity</th>
+                                        <th style="border:1px solid #000; text-align:center;">Batch Number</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <t t-foreach="o.line_ids" t-as="line">
+                                        <tr>
+                                            <td style="border:1px solid #000; text-align:center;">
+                                                <t t-esc="line.sl_no"/>
+                                            </td>
+                                            <td style="border:1px solid #000;">
+                                                <t t-esc="line.product_id.display_name"/>
+                                            </td>
+                                            <td style="border:1px solid #000; text-align:center;">
+                                                <t t-esc="line.manf_date and line.manf_date.strftime('%d-%m-%Y') or ''"/>
+                                            </td>
+                                            <td style="border:1px solid #000; text-align:center;">
+                                                <t t-esc="line.exp_date and line.exp_date.strftime('%d-%m-%Y') or ''"/>
+                                            </td>
+                                            <td style="border:1px solid #000; text-align:right;">
+                                                <t t-esc="int(line.quantity) if line.quantity == int(line.quantity) else line.quantity"/>
+                                            </td>
+                                            <td style="border:1px solid #000; text-align:center;">
+                                                <t t-esc="line.batch or ''"/>
+                                            </td>
+                                        </tr>
+                                    </t>
+                                    <t t-if="not o.line_ids">
+                                        <tr>
+                                            <td colspan="6" style="border:1px solid #000; text-align:center;">
+                                                No medicines to expire.
+                                            </td>
+                                        </tr>
+                                    </t>
+                                </tbody>
+                            </table>
+                        </div>
+                    </t>
+                </t>
+            </t>
+        </template>
+
+        <record id="action_report_to_expire_medicine_list" model="ir.actions.report">
+            <field name="name">To Be Expire Medicine</field>
+            <field name="model">to.expire.medicine.list</field>
+            <field name="report_type">qweb-pdf</field>
+            <field name="report_name">homeo_doctor.report_to_expire_medicine_list</field>
+            <field name="report_file">homeo_doctor.report_to_expire_medicine_list</field>
+            <field name="print_report_name">'To Be Expire Medicine'</field>
+        </record>
+
+        <record id="action_to_expire_medicine_list_server" model="ir.actions.server">
+            <field name="name">To Be Expire Medicine</field>
+            <field name="model_id" ref="model_to_expire_medicine_list"/>
+            <field name="state">code</field>
+            <field name="code">action = model.action_open_to_expire_medicine_list()</field>
+        </record>
+
+        <menuitem id="menu_to_expire_medicine_list"
+                  name="To Be Expire Medicine"
+                  parent="menu_reports_root"
+                  action="action_to_expire_medicine_list_server"
+                  sequence="15"/>
+    </data>
+</odoo>

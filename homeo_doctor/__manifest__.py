@@ -165,6 +165,8 @@
         "views/doctor_list_menu.xml",
         "views/doctor_list_two.xml",
         "views/zero_stock_report_view.xml",
+        "views/expired_medicine_list.xml",
+        "views/to_expire_medicine_list.xml",
         "data/ir_sequence_data.xml",
         'security/ir.model.access.csv',
 

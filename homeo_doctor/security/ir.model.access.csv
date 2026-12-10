@@ -5,4 +5,8 @@ access_stock_entry_lines,Access Stock Entry Lines,model_stock_entry_lines,,1,1,1
 access_prescription_entry_lines,Access Prescription Entry Lines,model_prescription_entry_lines,,1,1,1,0
 access_revenue_report_wizard,Access Revenue Report Wizard,model_revenue_report_wizard,,1,1,1,1
 access_supplier_invoice_verify_wizard,Access Supplier Invoice Verify Wizard,model_supplier_invoice_verify_wizard,,1,1,1,1
+access_expired_medicine_list,Access Expired Medicine List,model_expired_medicine_list,,1,1,1,1
+access_expired_medicine_list_line,Access Expired Medicine List Line,model_expired_medicine_list_line,,1,1,1,1
+access_to_expire_medicine_list,Access To Be Expire Medicine List,model_to_expire_medicine_list,,1,1,1,1
+access_to_expire_medicine_list_line,Access To Be Expire Medicine List Line,model_to_expire_medicine_list_line,,1,1,1,1
 

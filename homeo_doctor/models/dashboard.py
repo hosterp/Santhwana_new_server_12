@@ -128,10 +128,9 @@ class DashboardModel(models.Model):
                 # rec.admit_amount = sum(admits.mapped('amount_in_advance'))
 
             elif rec.name == 'Expired Medicines':
-                rec.expired_count = self.env['stock.entry'].search_count([
-                    ('exp_date', '<', today),
-                    ('quantity', '>', 0),
-                ])
+                rec.expired_count = self.env['stock.entry'].search_count(
+                    self.env['expired.medicine.list']._expired_domain()
+                )
 
             elif rec.name == 'Low Stock Medicines':
                 query = """
@@ -149,46 +148,12 @@ class DashboardModel(models.Model):
             elif rec.name == 'Item To Be Expire':
 
                 Stock = self.env['stock.entry']
+                ToExpire = self.env['to.expire.medicine.list']
 
-                rec.exp_30_count = Stock.search_count([
-
-                    ('exp_date', '>=', today),
-
-                    ('exp_date', '<=', today + timedelta(days=30)),
-
-                    ('quantity', '>', 0),
-
-                ])
-
-                rec.exp_60_count = Stock.search_count([
-
-                    ('exp_date', '>', today + timedelta(days=30)),
-
-                    ('exp_date', '<=', today + timedelta(days=60)),
-
-                    ('quantity', '>', 0),
-
-                ])
-
-                rec.exp_90_count = Stock.search_count([
-
-                    ('exp_date', '>', today + timedelta(days=60)),
-
-                    ('exp_date', '<=', today + timedelta(days=90)),
-
-                    ('quantity', '>', 0),
-
-                ])
-
-                rec.exp_120_count = Stock.search_count([
-
-                    ('exp_date', '>', today + timedelta(days=90)),
-
-                    ('exp_date', '<=', today + timedelta(days=120)),
-
-                    ('quantity', '>', 0),
-
-                ])
+                rec.exp_30_count = Stock.search_count(ToExpire._to_expire_domain('30'))
+                rec.exp_60_count = Stock.search_count(ToExpire._to_expire_domain('60'))
+                rec.exp_90_count = Stock.search_count(ToExpire._to_expire_domain('90'))
+                rec.exp_120_count = Stock.search_count(ToExpire._to_expire_domain('120'))
 
                 # Total count
 
@@ -342,14 +307,7 @@ class DashboardModel(models.Model):
                 'domain': [('admission_date', '>=', start_dt), ('admission_date', '<', end_dt),('status', '=', 'admitted'),],
             }
         elif self.name == 'Expired Medicines':
-            return {
-                'type': 'ir.actions.act_window',
-                'name': 'Discharged Patients',
-                'res_model': 'stock.entry',
-                'view_mode': 'tree,form',
-                'target': 'current',
-                'domain': [('exp_date', '<', today_str),('quantity', '>', 0), ]
-            }
+            return self.env['expired.medicine.list'].action_open_expired_medicine_list()
         elif self.name == 'Low Stock Medicines':
             query = """
                 SELECT id
@@ -375,18 +333,7 @@ class DashboardModel(models.Model):
                 'context': {'search_default_group_by_product': 1}
             }
         elif self.name == 'Item To Be Expire':
-            return {
-                'type': 'ir.actions.act_window',
-                'name': 'Item To Be Expire',
-                'res_model': 'stock.entry',
-                'view_mode': 'tree,form',
-                'target': 'current',
-                'domain': [
-                    ('exp_date', '>=', today_str),
-                    ('exp_date', '<=', today_str + timedelta(days=120)),
-                    ('quantity', '>', 0),
-                ]
-            }
+            return self.env['to.expire.medicine.list'].action_open_to_expire_medicine_list()
         elif self.name == 'Today Revisit Details':
             return {
                 'type': 'ir.actions.act_window',
