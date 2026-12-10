@@ -291,13 +291,16 @@ class DoctorBillingReportWizard(models.TransientModel):
     def _resolve_pharmacy_doctor(self, cache, row):
         """Match pharmacy.description._compute_doctor_name (report-only).
 
-        Prefer frozen ``stored_doctor`` (pharmacy.doctor_name) when present —
-        paid bills must not move between doctors when patient master doctor
-        changes later (fixes Oct8 vs Oct9 pharmacy swaps on the same period).
+        Prefer ``doctor_freeze`` when the bill is frozen (upcoming entries).
+        Else prefer stored ``doctor_name`` column when present.
 
         ``row`` keys: patient_id, bill_date, bill_type (op_category), order_doctor,
-        doc_name, master_doctor, stored_doctor, bill_status.
+        doc_name, master_doctor, stored_doctor, bill_status, doctor_freeze,
+        doctor_frozen.
         """
+        frozen = self._frozen_doctor_id(row)
+        if frozen:
+            return frozen
         # Stable attribution: use doctor frozen on the pharmacy bill itself.
         if row.get('stored_doctor'):
             return row['stored_doctor']
@@ -380,8 +383,13 @@ class DoctorBillingReportWizard(models.TransientModel):
         """Match doctor.lab.report._compute_doctor_name (report-only, no form changes).
 
         ``row`` keys from lab SQL: patient_id, bill_date, bill_type, admitted_check,
-        user_status, order_doctor, reg_doctor, doc_name, master_doctor.
+        user_status, order_doctor, reg_doctor, doc_name, master_doctor,
+        doctor_freeze, doctor_frozen.
         """
+        frozen = self._frozen_doctor_id(row)
+        if frozen:
+            return frozen
+
         patient_id = row.get('patient_id')
         bill_date = row.get('bill_date')
         bill_type = row.get('bill_type')
@@ -544,14 +552,33 @@ class DoctorBillingReportWizard(models.TransientModel):
             return "%s.others_doctor" % alias
         return "NULL::integer"
 
+    def _freeze_doctor_select(self, model_name, alias):
+        """Select freeze columns when present; otherwise NULL placeholders."""
+        if self._columns_exist(self.env[model_name], ['doctor_freeze', 'doctor_frozen']):
+            return (
+                "%s.doctor_freeze AS doctor_freeze, "
+                "COALESCE(%s.doctor_frozen, false) AS doctor_frozen"
+            ) % (alias, alias)
+        return "NULL::integer AS doctor_freeze, false AS doctor_frozen"
+
+    def _frozen_doctor_id(self, row):
+        """Doctor locked on the bill at create time (upcoming bills only)."""
+        if row.get('doctor_frozen') and row.get('doctor_freeze'):
+            return row['doctor_freeze']
+        return False
+
     def _aggregate_rows(self, result, result_key, rows, cache, resolve_fn, doctor_filter_id=False):
         """rows: iterable of dicts with amount + fields needed by resolve_fn."""
         for row in rows:
             amount = row.get('amount') or 0.0
             if not amount:
                 continue
+            # Upcoming frozen bills: never re-attribute after a same-day revisit.
+            frozen = self._frozen_doctor_id(row)
+            if frozen:
+                doc_id = frozen
             # Others bills keep the doctor selected on the bill. OP/IP lookup is unchanged.
-            if row.get('bill_type') == 'others' and row.get('others_doctor'):
+            elif row.get('bill_type') == 'others' and row.get('others_doctor'):
                 doc_id = row['others_doctor']
             elif row.get('override_doctor'):
                 doc_id = row['override_doctor']
@@ -721,6 +748,7 @@ class DoctorBillingReportWizard(models.TransientModel):
         general_rows = self._fetch_bill_rows("""
             SELECT t.mrd_no AS patient_id, t.bill_date, t.bill_type,
                    t.patient_name, """ + self._others_doctor_expr('general.billing', 't') + """ AS others_doctor,
+                   """ + self._freeze_doctor_select('general.billing', 't') + """,
                    COALESCE(t.total_amount, 0) AS amount
               FROM general_billing t
              WHERE t.bill_date >= %s AND t.bill_date <= %s AND """ + paid_vssc, [from_date, to_date])
@@ -731,6 +759,7 @@ class DoctorBillingReportWizard(models.TransientModel):
                    p.date AS bill_date,
                    p.bill_type,
                    """ + self._others_doctor_expr('doctor.lab.report', 'p') + """ AS others_doctor,
+                   """ + self._freeze_doctor_select('doctor.lab.report', 'p') + """,
                    COALESCE(p.admitted_check, false) AS admitted_check,
                    preg_order.doctor AS order_doctor,
                    pr.status AS user_status,
@@ -771,6 +800,7 @@ class DoctorBillingReportWizard(models.TransientModel):
                    p.op_category AS bill_type,
                    p.status AS bill_status,
                    """ + self._others_doctor_expr('pharmacy.description', 'p') + """ AS others_doctor,
+                   """ + self._freeze_doctor_select('pharmacy.description', 'p') + """,
                    p.doctor_name AS stored_doctor,
                    preg_order.doctor AS order_doctor,
                    pr.doc_name AS doc_name,
@@ -798,6 +828,7 @@ class DoctorBillingReportWizard(models.TransientModel):
             SELECT t.id AS casualty_id,
                    t.mrd_no AS patient_id, t.bill_date, t.bill_type,
                    t.patient_name, """ + self._others_doctor_expr('casuality.billing', 't') + """ AS others_doctor,
+                   """ + self._freeze_doctor_select('casuality.billing', 't') + """,
                    COALESCE(t.net_amount, 0) AS amount
               FROM casuality_billing t
              WHERE t.bill_date >= %s AND t.bill_date <= %s AND """ + paid_vssc, [from_date, to_date])
@@ -805,6 +836,7 @@ class DoctorBillingReportWizard(models.TransientModel):
         ot_rows = self._fetch_bill_rows("""
             SELECT t.mrd_no AS patient_id, t.bill_date, t.bill_type,
                    t.doctor_override AS override_doctor,
+                   """ + self._freeze_doctor_select('ot.billing', 't') + """,
                    COALESCE(t.total_amount, 0) AS amount
               FROM ot_billing t
              WHERE t.bill_date >= %s AND t.bill_date <= %s AND """ + paid_vssc, [from_date, to_date])
@@ -812,6 +844,7 @@ class DoctorBillingReportWizard(models.TransientModel):
         xray_rows = self._fetch_bill_rows("""
             SELECT t.mrd_no AS patient_id, t.bill_date, t.bill_type,
                    """ + self._others_doctor_expr('xray.billing', 't') + """ AS others_doctor,
+                   """ + self._freeze_doctor_select('xray.billing', 't') + """,
                    COALESCE(t.total_amount, 0) AS amount
               FROM xray_billing t
              WHERE t.bill_date >= %s AND t.bill_date <= %s AND """ + paid_vssc, [from_date, to_date])
@@ -819,6 +852,7 @@ class DoctorBillingReportWizard(models.TransientModel):
         audio_rows = self._fetch_bill_rows("""
             SELECT t.mrd_no AS patient_id, t.bill_date, t.bill_type,
                    """ + self._others_doctor_expr('audiology.billing', 't') + """ AS others_doctor,
+                   """ + self._freeze_doctor_select('audiology.billing', 't') + """,
                    GREATEST(
                        COALESCE(line_amt.amount, 0) + COALESCE(t.rent, 0)
                        - COALESCE(t.discount, 0)
@@ -887,6 +921,9 @@ class DoctorBillingReportWizard(models.TransientModel):
             doctor_id)
 
         def _resolve_ot(row, c):
+            frozen = self._frozen_doctor_id(row)
+            if frozen:
+                return frozen
             if row.get('override_doctor'):
                 return row['override_doctor']
             return self._resolve_standard_doctor(

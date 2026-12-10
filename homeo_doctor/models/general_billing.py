@@ -3492,6 +3492,12 @@ class XRAYBilling(models.Model):
         record = super(XRAYBilling, self).create(vals)
         record._freeze_doctor_on_create()
         return record
+
+    def write(self, vals):
+        res = super(XRAYBilling, self).write(vals)
+        self._sync_doctor_freeze(vals)
+        return res
+
     @api.onchange('department')
     def _onchange_department(self):
         if self.department:
@@ -3564,9 +3570,12 @@ class XRAYBillLine(models.Model):
 class OTBilling(models.Model):
     _name = 'ot.billing'
     _description = 'ot Billing'
+    _inherit = ['doctor.freeze.mixin']
     _rec_name = 'mrd_no'
     # _order = 'bill_number desc'
     _order = "fiscal_year_end desc, bill_sequence desc"
+    _doctor_field = 'doctor'
+    _doctor_date_field = 'bill_date'
 
     bill_number = fields.Char(string='Bill Number', copy=False, default='New')
     mrd_no = fields.Many2one('patient.reg', string='UHID')
@@ -3647,6 +3656,7 @@ class OTBilling(models.Model):
             return super(OTBilling, self).write(vals)
 
         res = super(OTBilling, self).write(vals)
+        self._sync_doctor_freeze(vals)
 
         patient_fields = {'patient_name', 'mobile', 'age', 'gender'}
         if patient_fields & set(vals.keys()):
@@ -3780,9 +3790,14 @@ class OTBilling(models.Model):
     @api.depends(
         'doctor_override', 'mrd_no',
         'bill_date', 'bill_type', 'status',
+        'doctor_freeze', 'doctor_frozen',
     )
     def _compute_ot_doctor(self):
         for rec in self:
+            # Upcoming bills: keep the doctor saved at create time.
+            if rec.doctor_frozen and rec.doctor_freeze:
+                rec.doctor = rec.doctor_freeze
+                continue
             if rec.doctor_override:
                 rec.doctor = rec.doctor_override
             else:
@@ -3790,15 +3805,44 @@ class OTBilling(models.Model):
 
     def _inverse_ot_doctor(self):
         for rec in self:
+            if rec.doctor_frozen:
+                if rec.doctor:
+                    models.Model.write(rec, rec._doctor_freeze_vals(rec.doctor.id))
+                    rec.doctor_override = rec.doctor
+                continue
             lookup_doctor = rec._lookup_ot_doctor()
             if rec.doctor and rec.doctor.id != lookup_doctor:
                 rec.doctor_override = rec.doctor
             elif not rec.doctor:
                 rec.doctor_override = False
 
+    def _lock_ot_doctor(self):
+        """Freeze doctor on new-period OT bills so a later revisit cannot overwrite."""
+        for rec in self:
+            if not rec._doctor_freeze_applies() or rec.doctor_frozen:
+                continue
+            doctor = rec.doctor_override
+            if not doctor:
+                rec.invalidate_cache(['doctor'], rec.ids)
+                doctor = rec.doctor
+            if not doctor:
+                doc_id = rec._lookup_ot_doctor()
+                if doc_id:
+                    doctor = self.env['doctor.profile'].browse(doc_id)
+            if not doctor:
+                continue
+            # Freeze + override: form and list keep this doctor after revisit.
+            models.Model.write(rec, {
+                **rec._doctor_freeze_vals(doctor.id),
+                'doctor_override': doctor.id,
+            })
+        return self
+
     @api.onchange('mrd_no')
     def _onchange_mrd_no_update_doctor(self):
         for rec in self:
+            if rec.doctor_frozen:
+                continue
             rec.doctor_override = False
             if rec.status in ['paid', 'cancelled']:
                 continue
@@ -3809,7 +3853,7 @@ class OTBilling(models.Model):
     @api.onchange('bill_date', 'bill_type')
     def _onchange_bill_date_update_doctor(self):
         for rec in self:
-            if rec.status in ['paid', 'cancelled'] or rec.doctor_override:
+            if rec.status in ['paid', 'cancelled'] or rec.doctor_override or rec.doctor_frozen:
                 continue
             if rec.bill_type == 'others':
                 # Others: user picks doctor manually (stored in doctor_override)
@@ -4185,7 +4229,9 @@ class OTBilling(models.Model):
             vals['bill_number'] = f"{formatted_seq}/{year_range}"
 
         res = super(OTBilling, self).create(vals)
+        res._lock_ot_doctor()
         return res
+
     @api.onchange('department')
     def _onchange_department(self):
         if self.department:

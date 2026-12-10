@@ -425,17 +425,6 @@ class DoctorLabReport(models.Model):
             elif not isinstance(rec.id, int):
                 rec.doctor_id = False
 
-    @api.model
-    def create(self, vals):
-        record = super(DoctorLabReport, self).create(vals)
-        record._freeze_doctor_on_create()
-        return record
-
-    def write(self, vals):
-        res = super(DoctorLabReport, self).write(vals)
-        self._sync_doctor_freeze(vals)
-        return res
-
     def action_cancel(self):
         for rec in self:
             # Update current record
@@ -874,11 +863,33 @@ class DoctorLabReport(models.Model):
             # Create patient registration
             self.env['patient.reg'].create(patient_reg_vals)
 
-        # Create the lab report
-        return super(DoctorLabReport, self).create(vals)
+        # Create the lab report, then store the resolved doctor.
+        # doctor_id is computed and not stored; doctor_freeze is what is kept.
+        record = super(DoctorLabReport, self).create(vals)
+        record._freeze_doctor_on_create()
+        record._store_doctor_column()
+        return record
+
+    def _store_doctor_column(self):
+        """Copy the frozen doctor into the leftover doctor_id column.
+
+        The field is computed and not stored, so the ORM never writes it.
+        Reports and SQL that still read the column need the same id.
+        """
+        for rec in self:
+            if not rec.doctor_frozen:
+                continue
+            self.env.cr.execute(
+                'UPDATE doctor_lab_report SET doctor_id = %s WHERE id = %s',
+                (rec.doctor_freeze.id or None, rec.id),
+            )
+        return self
 
     def write(self, vals):
         res = super(DoctorLabReport, self).write(vals)
+        self._sync_doctor_freeze(vals)
+        if self._doctor_field in vals:
+            self._store_doctor_column()
         for record in self:
             # Sync back to patient.reg if details changed in the lab report
             if record.user_ide and ('patient_name' in vals or 'patient_phone' in vals or 'age' in vals or 'gender' in vals):

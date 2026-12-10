@@ -25,27 +25,42 @@ MODELS = [
     ('casuality.billing', 'doctor', 'bill_date'),
     ('audiology.billing', 'doctor', 'bill_date'),
     ('xray.billing', 'doctor', 'bill_date'),
+    ('ot.billing', 'doctor', 'bill_date'),
     ('pharmacy.description', 'doctor_name', 'date'),
     ('doctor.lab.report', 'doctor_id', 'date'),
 ]
 
 
+def _ensure_freeze_columns(cr, table):
+    """Add the freeze columns when this migration runs before the ORM has created them."""
+    cr.execute(
+        """
+        SELECT column_name
+          FROM information_schema.columns
+         WHERE table_name = %s
+           AND column_name IN ('doctor_freeze', 'doctor_frozen')
+        """,
+        (table,),
+    )
+    found = {row[0] for row in cr.fetchall()}
+    if 'doctor_freeze' not in found:
+        cr.execute('ALTER TABLE "%s" ADD COLUMN doctor_freeze integer' % table)
+    if 'doctor_frozen' not in found:
+        cr.execute('ALTER TABLE "%s" ADD COLUMN doctor_frozen boolean' % table)
+
+
 def migrate(cr, version):
+    """Only ensure freeze columns exist.
+
+    Existing bills are left untouched so historical doctor attribution does not
+    change. New bills dated on/after FREEZE_FROM store the doctor via
+    ``doctor.freeze.mixin`` on create.
+    """
     env = api.Environment(cr, SUPERUSER_ID, {})
-    for model_name, doctor_field, date_field in MODELS:
+    for model_name, _doctor_field, _date_field in MODELS:
         model = env[model_name]
-        records = model.search([(date_field, '>=', FREEZE_FROM)])
-        frozen = 0
-        for rec in records:
-            doctor = rec[doctor_field]
-            if not doctor:
-                continue
-            cr.execute(
-                'UPDATE %s SET doctor_freeze = %%s, doctor_frozen = true WHERE id = %%s' % model._table,
-                (doctor.id, rec.id),
-            )
-            frozen += 1
+        _ensure_freeze_columns(cr, model._table)
         _logger.info(
-            "doctor freeze: %s frozen %s of %s bills dated on/after %s",
-            model_name, frozen, len(records), FREEZE_FROM,
+            "doctor freeze: ensured columns on %s (no backfill; cut-off %s)",
+            model_name, FREEZE_FROM,
         )

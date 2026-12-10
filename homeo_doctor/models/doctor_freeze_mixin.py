@@ -3,9 +3,9 @@ from datetime import date, datetime
 
 from odoo import fields, models
 
-# Bills dated before this day keep the legacy (live) doctor lookup. Bills on or
-# after it store the resolved doctor once, so a same-day revisit on the patient
-# master cannot overwrite the doctor that was saved with the bill.
+# Bills dated before this day keep the legacy (live) doctor lookup and are not
+# rewritten. Bills on or after this day store the resolved doctor once at create
+# time, so a same-day revisit cannot overwrite that bill's doctor.
 DOCTOR_FREEZE_FROM = date(2026, 12, 9)
 
 
@@ -43,7 +43,13 @@ class DoctorFreezeMixin(models.AbstractModel):
         for rec in self:
             if not rec._doctor_freeze_applies():
                 continue
-            doctor = rec[rec._doctor_field]
+            field_name = rec._doctor_field
+            doctor = rec[field_name]
+            # A new form often sends the computed doctor as empty. That value
+            # stays in cache and blocks the lookup, so clear it and resolve again.
+            if not doctor:
+                rec.invalidate_cache([field_name], rec.ids)
+                doctor = rec[field_name]
             if doctor:
                 models.Model.write(rec, rec._doctor_freeze_vals(doctor.id))
         return self
