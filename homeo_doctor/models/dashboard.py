@@ -155,9 +155,8 @@ class DashboardModel(models.Model):
                 rec.exp_90_count = Stock.search_count(ToExpire._to_expire_domain('90'))
                 rec.exp_120_count = Stock.search_count(ToExpire._to_expire_domain('120'))
 
-                # Total count
-
-                rec.exp_total_count = rec.exp_30_count + rec.exp_60_count + rec.exp_90_count + rec.exp_120_count
+                # 120 days already includes 30/60/90, so total is the 120-day count.
+                rec.exp_total_count = rec.exp_120_count
 
 
             elif rec.name == 'Today Purchase Details':
@@ -467,20 +466,12 @@ class DashboardModel(models.Model):
 
     @api.model
     def get_expiry_notifications(self):
-        today = date.today()
         Stock = self.env['stock.entry']
-
-        exp_30 = Stock.search_count(
-            [('exp_date', '>=', today), ('exp_date', '<=', today + timedelta(days=30)), ('quantity', '>', 0)])
-        exp_60 = Stock.search_count(
-            [('exp_date', '>', today + timedelta(days=30)), ('exp_date', '<=', today + timedelta(days=60)),
-             ('quantity', '>', 0)])
-        exp_90 = Stock.search_count(
-            [('exp_date', '>', today + timedelta(days=60)), ('exp_date', '<=', today + timedelta(days=90)),
-             ('quantity', '>', 0)])
-        exp_120 = Stock.search_count(
-            [('exp_date', '>', today + timedelta(days=90)), ('exp_date', '<=', today + timedelta(days=120)),
-             ('quantity', '>', 0)])
+        ToExpire = self.env['to.expire.medicine.list']
+        exp_30 = Stock.search_count(ToExpire._to_expire_domain('30'))
+        exp_60 = Stock.search_count(ToExpire._to_expire_domain('60'))
+        exp_90 = Stock.search_count(ToExpire._to_expire_domain('90'))
+        exp_120 = Stock.search_count(ToExpire._to_expire_domain('120'))
 
         messages = []
         if exp_30:

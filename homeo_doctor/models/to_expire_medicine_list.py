@@ -24,32 +24,13 @@ class ToExpireMedicineList(models.TransientModel):
 
     @api.model
     def _to_expire_domain(self, period='empty'):
-        """Same buckets as the dashboard Item To Be Expire card."""
+        """Cumulative windows: 90 days includes 30 and 60, and so on."""
         today = fields.Date.today()
-        quantity = [('quantity', '>', 0)]
-        if period == '30':
-            return quantity + [
-                ('exp_date', '>=', today),
-                ('exp_date', '<=', today + timedelta(days=30)),
-            ]
-        if period == '60':
-            return quantity + [
-                ('exp_date', '>', today + timedelta(days=30)),
-                ('exp_date', '<=', today + timedelta(days=60)),
-            ]
-        if period == '90':
-            return quantity + [
-                ('exp_date', '>', today + timedelta(days=60)),
-                ('exp_date', '<=', today + timedelta(days=90)),
-            ]
-        if period == '120':
-            return quantity + [
-                ('exp_date', '>', today + timedelta(days=90)),
-                ('exp_date', '<=', today + timedelta(days=120)),
-            ]
-        return quantity + [
+        days = {'30': 30, '60': 60, '90': 90, '120': 120}.get(period, 120)
+        return [
+            ('quantity', '>', 0),
             ('exp_date', '>=', today),
-            ('exp_date', '<=', today + timedelta(days=120)),
+            ('exp_date', '<=', today + timedelta(days=days)),
         ]
 
     def _period_label(self):
