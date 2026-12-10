@@ -377,7 +377,14 @@ class PatientRegistration(models.Model):
                                     update_doc_id = vals.get('doc_name')
 
                                 if update_doc_id:
+                                    # OT uses override + freeze; a plain doctor write was skipped
+                                    # before, so correcting admitted doctor never reached OT bills.
                                     if model_name == 'ot.billing':
+                                        ot_vals = {'doctor_override': update_doc_id}
+                                        if 'doctor_freeze' in record._fields:
+                                            ot_vals['doctor_freeze'] = update_doc_id
+                                            ot_vals['doctor_frozen'] = True
+                                        record.with_context(no_sync=True).write(ot_vals)
                                         continue
 
                                     # Trigger recomputation
