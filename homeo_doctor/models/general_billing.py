@@ -5882,12 +5882,8 @@ class DischargeBilling(models.Model):
                 'amount_in_advance': advance_amount,
             })
             # Persist Consolidated Bill PDF so Download Bill is not empty after discharge.
-            try:
-                rec._store_consolidated_pdf()
-            except Exception:
-                _logger.exception(
-                    'Failed storing consolidated PDF on discharge for %s', rec.id,
-                )
+            # Store it after this request finishes so Discharge does not stay on Loading.
+            rec._schedule_consolidated_pdf_store()
 
             # 2️⃣ Update MRD record status
             if rec.mrd_no:
@@ -6143,9 +6139,9 @@ class DischargeBilling(models.Model):
                 'payment_mode': self.mode_pay
             })
             wallet_rec.action_add_amount()
-        report = record.env.ref('homeo_doctor.action_report_consolidated_discharge_menu_challan')
-        pdf_content, _ = report._render_qweb_pdf(record.id)
-        record._store_consolidated_pdf(pdf_content)
+        # Store the consolidated PDF after Pay returns, so the button does not
+        # stay on Loading while the PDF is rendered. The stored file is the same.
+        record._schedule_consolidated_pdf_store()
 
     def _consolidated_pdf_available(self):
         """True when Consolidated Bill PDF has real PDF bytes on disk."""
@@ -6169,6 +6165,49 @@ class DischargeBilling(models.Model):
             return raw[:4] == b'%PDF'
         except Exception:
             return False
+
+    def _schedule_consolidated_pdf_store(self):
+        """Store the consolidated PDF after the current transaction commits.
+
+        Pay and discharge still save the same PDF. Rendering it inside the
+        button keeps the screen on Loading when generation takes over 3 seconds.
+        Download still rebuilds the file if it is opened before this store ends.
+        """
+        records = self.exists()
+        if not records:
+            return
+        dbname = self.env.cr.dbname
+        uid = self.env.uid
+        ids = list(records.ids)
+        context = dict(self.env.context, skip_pdf_recover=True)
+
+        def start_store():
+            import threading
+
+            def store():
+                import odoo
+                registry = odoo.registry(dbname)
+                cr = registry.cursor()
+                try:
+                    env = api.Environment(cr, uid, context)
+                    for bill in env['discharge.billing'].browse(ids).exists():
+                        try:
+                            bill._store_consolidated_pdf()
+                            cr.commit()
+                        except Exception:
+                            cr.rollback()
+                            _logger.exception(
+                                'Background consolidated PDF store failed for discharge %s',
+                                bill.id,
+                            )
+                finally:
+                    cr.close()
+
+            threading.Thread(
+                target=store, name='store-consolidated-pdf', daemon=True,
+            ).start()
+
+        self.env.cr.postcommit.add(start_store)
 
     def _store_consolidated_pdf(self, pdf_content=None):
         """Render (if needed) and save consolidated PDF into the Download Bill field.
@@ -6236,26 +6275,10 @@ class DischargeBilling(models.Model):
         return {'fixed': fixed, 'skipped': skipped, 'failed': failed, 'total': len(records)}
 
     def read(self, fields=None, load='_classic_read'):
-        # Auto-heal empty Consolidated Bill PDF when the file itself is read.
-        # Form open only asks for the file size (bin_size). Regenerating the
-        # PDF there keeps the bill on Loading. Download still recovers a
-        # missing file before the content is returned.
-        if (
-            not self.env.context.get('skip_pdf_recover')
-            and not self.env.context.get('bin_size')
-            and fields is not None
-            and 'consolidated_pdf' in fields
-            and len(self) == 1
-        ):
-            rec = self
-            if rec.status in ('paid', 'discharged'):
-                try:
-                    if not rec.with_context(skip_pdf_recover=True)._consolidated_pdf_available():
-                        rec.with_context(skip_pdf_recover=True)._store_consolidated_pdf()
-                except Exception:
-                    _logger.exception(
-                        'Auto-recover consolidated PDF failed for discharge %s', rec.id,
-                    )
+        # Do not rebuild a missing Consolidated Bill PDF during read.
+        # Pay and Discharge write the bill, and the audit log reads every field.
+        # That read used to regenerate the PDF and keep the button on Loading.
+        # Download still rebuilds a missing file before the content is returned.
         result = super(DischargeBilling, self).read(fields=fields, load=load)
         # Form open reads the PDF with bin_size, and the file widget stays hidden
         # when that size is empty. A missing filestore file then looks blank.
