@@ -54,6 +54,41 @@ class DoctorFreezeMixin(models.AbstractModel):
                 models.Model.write(rec, rec._doctor_freeze_vals(doctor.id))
         return self
 
+    def _register_hook(self):
+        """Create freeze columns if code was deployed before the module upgrade."""
+        super()._register_hook()
+        cr = self.env.cr
+        tables = [
+            'general_billing',
+            'ip_part_billing',
+            'casuality_billing',
+            'audiology_billing',
+            'xray_billing',
+            'ot_billing',
+            'pharmacy_description',
+            'doctor_lab_report',
+        ]
+        for table in tables:
+            cr.execute("SELECT to_regclass(%s)", (table,))
+            if not cr.fetchone()[0]:
+                continue
+            cr.execute(
+                """
+                SELECT column_name
+                  FROM information_schema.columns
+                 WHERE table_name = %s
+                   AND column_name IN ('doctor_freeze', 'doctor_frozen')
+                """,
+                (table,),
+            )
+            found = {row[0] for row in cr.fetchall()}
+            if 'doctor_freeze' not in found:
+                cr.execute('ALTER TABLE "%s" ADD COLUMN doctor_freeze integer' % table)
+            if 'doctor_frozen' not in found:
+                cr.execute(
+                    'ALTER TABLE "%s" ADD COLUMN doctor_frozen boolean DEFAULT false' % table
+                )
+
     def _sync_doctor_freeze(self, vals):
         """Keep the frozen doctor in sync with an explicit doctor edit."""
         if self._doctor_field not in vals:

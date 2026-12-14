@@ -109,14 +109,19 @@ class DashboardModel(models.Model):
             #     rec.discharge_amount = sum(
             #         discharges.mapped('total_amount'))
             elif rec.name == 'Discharged Patient Details':
+                # Use stored amounts. Reading computed total_amount on login
+                # rebuilds every department bill and leaves the backend on Loading.
                 discharges = self.env['discharge.billing'].search([
                     ('discharge_date', '>=', start_dt),
                     ('discharge_date', '<', end_dt),
-                    ('status', 'in',['discharged','paid'])
+                    ('status', 'in', ['discharged', 'paid'])
                 ])
                 rec.discharge_count = len(discharges)
+                # Same stored amount the discharge list already shows.
                 rec.discharge_amount = sum(
-                    discharges.mapped('total_amount'))
+                    float(bill.net_amount or bill.settled_total_amount or 0.0)
+                    for bill in discharges
+                )
 
             elif rec.name == 'Admitted Patient Details':
                 admits = self.env['hospital.admitted.patient'].search([
@@ -172,7 +177,6 @@ class DashboardModel(models.Model):
                     ('status', '=', 'paid'),
                     ('mode_of_payment', '!=', 'credit'),
                 ])
-
                 rec.lab_amount = sum(lab.mapped('total_bill_amount'))
             elif rec.name == 'Today Revisit Details':
                 revist = self.env['patient.appointment'].search([

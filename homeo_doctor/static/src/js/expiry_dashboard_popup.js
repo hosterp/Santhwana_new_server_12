@@ -21,6 +21,8 @@ odoo.define('homeo_doctor.expiry_dashboard_popup', function (require) {
                         true              // sticky: stays until closed
                     );
                 }
+            }).guardedCatch(function () {
+                // Do not keep the backend Loading overlay if the expiry check fails.
             });
 
             return res;
