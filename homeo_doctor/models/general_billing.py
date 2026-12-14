@@ -18,6 +18,7 @@ from datetime import datetime, date
 
 # from odoo.odoo.exceptions import UserError
 from odoo.exceptions import ValidationError
+from .doctor_freeze_mixin import assign_stored_if_changed, cache_computed_value
 from odoo import api, fields, models
 from datetime import datetime
 import logging
@@ -590,12 +591,20 @@ class GeneralBilling(models.Model):
         for record in self:
             record.total_item = len(record.general_bill_line_ids)
             record.total_qty = sum(record.general_bill_line_ids.mapped('quantity'))
-            record.total_amount = sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent
+            assign_stored_if_changed(
+                record, 'total_amount',
+                sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent,
+            )
 
-            record.total_tax = sum(
-                line.tax.tax * line.total_amt / 100 for line in record.general_bill_line_ids if line.tax)
+            assign_stored_if_changed(
+                record, 'total_tax',
+                sum(line.tax.tax * line.total_amt / 100 for line in record.general_bill_line_ids if line.tax),
+            )
 
-            record.net_amount = sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent
+            assign_stored_if_changed(
+                record, 'net_amount',
+                sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent,
+            )
 
     @api.onchange('mrd_no')
     def _onchange_mrd_no(self):
@@ -1191,12 +1200,20 @@ class IPPartBilling(models.Model):
         for record in self:
             record.total_item = len(record.general_bill_line_ids)
             record.total_qty = sum(record.general_bill_line_ids.mapped('quantity'))
-            record.total_amount = sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent
+            assign_stored_if_changed(
+                record, 'total_amount',
+                sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent,
+            )
 
-            record.total_tax = sum(
-                line.tax.tax * line.total_amt / 100 for line in record.general_bill_line_ids if line.tax)
+            assign_stored_if_changed(
+                record, 'total_tax',
+                sum(line.tax.tax * line.total_amt / 100 for line in record.general_bill_line_ids if line.tax),
+            )
 
-            record.net_amount = sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent
+            assign_stored_if_changed(
+                record, 'net_amount',
+                sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent,
+            )
 
     total_rent_amount = fields.Float(string='Total Rent Amount', compute='_compute_rent_amount')
 
@@ -1922,12 +1939,20 @@ class CasualityBilling(models.Model):
         for record in self:
             record.total_item = len(record.general_bill_line_ids)
             record.total_qty = sum(record.general_bill_line_ids.mapped('quantity'))
-            record.total_amount = sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent
+            assign_stored_if_changed(
+                record, 'total_amount',
+                sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent,
+            )
 
-            record.total_tax = sum(
-                line.tax.tax * line.total_amt / 100 for line in record.general_bill_line_ids if line.tax)
+            assign_stored_if_changed(
+                record, 'total_tax',
+                sum(line.tax.tax * line.total_amt / 100 for line in record.general_bill_line_ids if line.tax),
+            )
 
-            record.net_amount = sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent
+            assign_stored_if_changed(
+                record, 'net_amount',
+                sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent,
+            )
 
     total_rent_amount = fields.Float(string='Total Rent Amount', compute='_compute_rent_amount')
 
@@ -2644,8 +2669,10 @@ class AudiologyBilling(models.Model):
             original = sum(record.general_bill_line_ids.mapped('total_amt')) + (record.rent or 0)
             # Net Amount = gross (line items + rent)
             record.net_amount = original
-            record.total_tax = sum(
-                line.tax.tax * line.total_amt / 100 for line in record.general_bill_line_ids if line.tax)
+            assign_stored_if_changed(
+                record, 'total_tax',
+                sum(line.tax.tax * line.total_amt / 100 for line in record.general_bill_line_ids if line.tax),
+            )
 
             if record.discount_type == 'percentage' and record.discount:
                 discount_amt = (original * record.discount) / 100.0
@@ -3333,12 +3360,20 @@ class XRAYBilling(models.Model):
         for record in self:
             record.total_item = len(record.general_bill_line_ids)
             record.total_qty = sum(record.general_bill_line_ids.mapped('quantity'))
-            record.total_amount = sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent
+            assign_stored_if_changed(
+                record, 'total_amount',
+                sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent,
+            )
 
-            record.total_tax = sum(
-                line.tax.tax * line.total_amt / 100 for line in record.general_bill_line_ids if line.tax)
+            assign_stored_if_changed(
+                record, 'total_tax',
+                sum(line.tax.tax * line.total_amt / 100 for line in record.general_bill_line_ids if line.tax),
+            )
 
-            record.net_amount = sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent
+            assign_stored_if_changed(
+                record, 'net_amount',
+                sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent,
+            )
 
     total_rent_amount = fields.Float(string='Total Rent Amount', compute='_compute_rent_amount')
 
@@ -4064,16 +4099,20 @@ class OTBilling(models.Model):
         for record in self:
             record.total_item = len(record.general_bill_line_ids)
             record.total_qty = sum(record.general_bill_line_ids.mapped('quantity'))
-            record.total_amount = sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent
             original = sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent
             if record.discount >=0:
-                record.total_amount = original-record.discount
+                assign_stored_if_changed(record, 'total_amount', original-record.discount)
             else:
-                record.total_amount = original
-            record.total_tax = sum(
-                line.tax.tax * line.total_amt / 100 for line in record.general_bill_line_ids if line.tax)
+                assign_stored_if_changed(record, 'total_amount', original)
+            assign_stored_if_changed(
+                record, 'total_tax',
+                sum(line.tax.tax * line.total_amt / 100 for line in record.general_bill_line_ids if line.tax),
+            )
 
-            record.net_amount = sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent
+            assign_stored_if_changed(
+                record, 'net_amount',
+                sum(record.general_bill_line_ids.mapped('total_amt')) + record.rent,
+            )
 
     total_rent_amount = fields.Float(string='Total Rent Amount', compute='_compute_rent_amount')
 
@@ -4826,11 +4865,11 @@ class DischargeBilling(models.Model):
                 rec._assign_computed_x2many(rec, 'unpaid_xray_ids', empty['xray.billing'])
                 rec._assign_computed_x2many(rec, 'paid_casualty_ids', empty['casuality.billing'])
                 rec._assign_computed_x2many(rec, 'unpaid_casualty_ids', empty['casuality.billing'])
-                rec.paid_lab_total = 0.0
-                rec.unpaid_lab_total = 0.0
-                rec.paid_total = 0.0
-                rec.unpaid_total = 0.0
-                rec.grant_total = 0.0
+                cache_computed_value(rec, 'paid_lab_total', 0.0)
+                cache_computed_value(rec, 'unpaid_lab_total', 0.0)
+                cache_computed_value(rec, 'paid_total', 0.0)
+                cache_computed_value(rec, 'unpaid_total', 0.0)
+                cache_computed_value(rec, 'grant_total', 0.0)
                 continue
 
             admitted_date = rec.admission_date or rec.mrd_no.admitted_date
@@ -4907,9 +4946,9 @@ class DischargeBilling(models.Model):
             # Totals: IP credit only across every department (general / lab /
             # pharmacy / IP / OT / audiology / xray / casualty). OP and cash
             # never enter Total Amount; VSSC trees use the same rule.
-            rec.paid_lab_total = rec._credit_total(paid_lab)
-            rec.unpaid_lab_total = rec._credit_total(unpaid_lab)
-            rec.paid_total = (
+            cache_computed_value(rec, 'paid_lab_total', rec._credit_total(paid_lab))
+            cache_computed_value(rec, 'unpaid_lab_total', rec._credit_total(unpaid_lab))
+            cache_computed_value(rec, 'paid_total', (
                 rec._credit_total(paid_general)
                 + rec._credit_total(paid_pharmacy)
                 + rec._credit_total(paid_ip)
@@ -4918,8 +4957,8 @@ class DischargeBilling(models.Model):
                 + rec._credit_total(paid_xray)
                 + rec._credit_total(paid_casualty)
                 + rec.paid_lab_total
-            )
-            rec.unpaid_total = (
+            ))
+            cache_computed_value(rec, 'unpaid_total', (
                 rec._credit_total(unpaid_general)
                 + rec._credit_total(unpaid_pharmacy)
                 + rec._credit_total(unpaid_ip)
@@ -4928,8 +4967,8 @@ class DischargeBilling(models.Model):
                 + rec._credit_total(unpaid_xray)
                 + rec._credit_total(unpaid_casualty)
                 + rec.unpaid_lab_total
-            )
-            rec.grant_total = rec.paid_total + rec.unpaid_total
+            ))
+            cache_computed_value(rec, 'grant_total', rec.paid_total + rec.unpaid_total)
 
     def _get_discharge_date_range(self):
         """Return (admitted_date, end_date) used to filter IP bills."""
@@ -5544,7 +5583,7 @@ class DischargeBilling(models.Model):
         for rec in self:
             if not rec.mrd_no:
                 rec.total_amount = sum(rec.general_bill_line_ids.mapped('total_amt') or [0.0])
-                rec.net_amount = rec.total_amount
+                assign_stored_if_changed(rec, 'net_amount', rec.total_amount)
                 rec.room_rent = 0.0
                 continue
 
@@ -5558,7 +5597,7 @@ class DischargeBilling(models.Model):
                 if rec.mode_pay != 'credit':
                     total -= (rec.amount_in_advance or 0)
                 rec.total_amount = total
-                rec.net_amount = int(total)
+                assign_stored_if_changed(rec, 'net_amount', int(total))
                 room_rent, _extras = rec._get_room_rent_and_extras()
                 rec.room_rent = room_rent
                 continue
@@ -5570,7 +5609,7 @@ class DischargeBilling(models.Model):
                 if rec.mode_pay != 'credit':
                     total -= (rec.amount_in_advance or 0)
                 rec.total_amount = total
-                rec.net_amount = int(total)
+                assign_stored_if_changed(rec, 'net_amount', int(total))
                 rec.room_rent = rec._get_room_rent_and_extras()[0]
                 continue
 
@@ -5594,7 +5633,7 @@ class DischargeBilling(models.Model):
                 if total < 0:
                     total = 0
                 rec.total_amount = total
-                rec.net_amount = int(total)
+                assign_stored_if_changed(rec, 'net_amount', int(total))
                 rec.room_rent = rec._get_room_rent_and_extras()[0]
                 continue
 
@@ -5610,10 +5649,10 @@ class DischargeBilling(models.Model):
             advance = 0 if rec.mode_pay == 'credit' else (rec.amount_in_advance or 0)
             total -= advance
             rec.total_amount = total
-            rec.net_amount = int(total)
+            assign_stored_if_changed(rec, 'net_amount', int(total))
             rec.room_rent = amounts['room_rent']
             # Balance / net payable = Total − Amount Paid (advance already netted).
-            rec.balance = int(total) - int(rec.amount_paid or 0)
+            assign_stored_if_changed(rec, 'balance', int(total) - int(rec.amount_paid or 0))
 
     def get_consolidated_pdf_bills(self, unpaid_bills, paid_bills=None):
         """Department bills printed on the consolidated PDF.
@@ -6197,9 +6236,13 @@ class DischargeBilling(models.Model):
         return {'fixed': fixed, 'skipped': skipped, 'failed': failed, 'total': len(records)}
 
     def read(self, fields=None, load='_classic_read'):
-        # Auto-heal empty Consolidated Bill PDF on single-record form open only.
+        # Auto-heal empty Consolidated Bill PDF when the file itself is read.
+        # Form open only asks for the file size (bin_size). Regenerating the
+        # PDF there keeps the bill on Loading. Download still recovers a
+        # missing file before the content is returned.
         if (
             not self.env.context.get('skip_pdf_recover')
+            and not self.env.context.get('bin_size')
             and fields is not None
             and 'consolidated_pdf' in fields
             and len(self) == 1
