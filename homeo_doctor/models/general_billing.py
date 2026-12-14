@@ -6256,7 +6256,35 @@ class DischargeBilling(models.Model):
                     _logger.exception(
                         'Auto-recover consolidated PDF failed for discharge %s', rec.id,
                     )
-        return super(DischargeBilling, self).read(fields=fields, load=load)
+        result = super(DischargeBilling, self).read(fields=fields, load=load)
+        # Form open reads the PDF with bin_size, and the file widget stays hidden
+        # when that size is empty. A missing filestore file then looks blank.
+        # Show the stored filename without regenerating the PDF on open.
+        if (
+            self.env.context.get('bin_size')
+            and fields is not None
+            and 'consolidated_pdf' in fields
+        ):
+            from odoo.tools.misc import human_size
+            Attachment = self.env['ir.attachment'].sudo()
+            for values in result:
+                if values.get('consolidated_pdf'):
+                    continue
+                rec = self.browse(values['id'])
+                if rec.status not in ('paid', 'discharged'):
+                    continue
+                att = Attachment.search([
+                    ('res_model', '=', 'discharge.billing'),
+                    ('res_id', '=', rec.id),
+                    ('res_field', '=', 'consolidated_pdf'),
+                ], limit=1)
+                size = human_size((att.file_size if att else 0) or 1)
+                values['consolidated_pdf'] = size.encode() if isinstance(size, str) else size
+                if 'consolidated_pdf_filename' in values and not values.get('consolidated_pdf_filename'):
+                    values['consolidated_pdf_filename'] = 'Bill_%s.pdf' % (
+                        (rec.bill_number or str(rec.id)).replace('/', '-')
+                    )
+        return result
 
     def consolidated_bill(self):
         self._sync_patient_charges()
