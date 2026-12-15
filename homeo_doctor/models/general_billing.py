@@ -5862,14 +5862,19 @@ class DischargeBilling(models.Model):
             ]
 
             # Freeze total and advance before department bills are marked paid.
-            if prev_status == 'paid':
-                # Pay already applied the advance (wallet debited) and froze
-                # amount_in_advance on the bill. Wallet balance is now 0, so
-                # re-reading it would wipe the advance and recalculate the total.
-                advance_amount = rec.amount_in_advance or 0
-                settled_total = rec.total_amount
+            # After Pay the wallet is already 0. Re-reading the wallet here would
+            # replace a Pay-time advance of 5000 with 0 on the bill. Always keep
+            # the amount frozen on the bill whenever it is already set.
+            frozen_bill_advance = int(rec.amount_in_advance or 0)
+            if prev_status == 'paid' or frozen_bill_advance:
+                advance_amount = frozen_bill_advance
+                settled_total = (
+                    rec.total_amount
+                    if prev_status == 'paid'
+                    else rec._calculate_discharge_amounts()['net_amount']
+                )
             else:
-                # Unpaid → discharge: resolve from live wallet balance.
+                # Unpaid with no bill advance yet: resolve from live wallet balance.
                 advance_amount = rec._resolve_wallet_balance_advance()
                 if rec.amount_in_advance != advance_amount:
                     rec.amount_in_advance = advance_amount
