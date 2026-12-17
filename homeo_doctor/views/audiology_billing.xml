@@ -73,7 +73,8 @@
                                                     Patient
                                                 </label>
                                                 <div class="col-md-7 field-container py-0">
-                                                    <field name="patient_name"/>
+                                                    <field name="patient_name"
+                                                           attrs="{'readonly': [('bill_type', '!=', 'others')]}"/>
                                                 </div>
                                             </div>
                                         </div>
@@ -81,7 +82,8 @@
                                             <div class="form-group row my-1">
                                                 <label for="age" class="col-md-5 col-form-label py-0 small">Age</label>
                                                 <div class="col-md-7 field-container py-0">
-                                                    <field name="age"/>
+                                                    <field name="age"
+                                                           attrs="{'readonly': [('bill_type', '!=', 'others')]}"/>
                                                 </div>
                                             </div>
                                         </div>
@@ -90,7 +92,8 @@
                                                 <label for="gender" class="col-md-5 col-form-label py-0 small">Gender
                                                 </label>
                                                 <div class="col-md-7 field-container py-0">
-                                                    <field name="gender"/>
+                                                    <field name="gender"
+                                                           attrs="{'readonly': [('bill_type', '!=', 'others')]}"/>
                                                 </div>
                                             </div>
                                         </div>
@@ -99,7 +102,8 @@
                                                 <label for="mobile" class="col-md-5 col-form-label py-0 small">Mobile
                                                 </label>
                                                 <div class="col-md-7 field-container py-0">
-                                                    <field name="mobile"/>
+                                                    <field name="mobile"
+                                                           attrs="{'readonly': [('bill_type', '!=', 'others')]}"/>
                                                 </div>
                                             </div>
                                         </div>
@@ -134,7 +138,8 @@
                                         <label for="op_category" class="col-md-5 col-form-label py-0 small">OP Category
                                         </label>
                                         <div class="col-md-7 field-container py-0">
-                                            <field name="op_category"/>
+                                            <field name="op_category"
+                                                   attrs="{'readonly': [('bill_type', '!=', 'others')]}"/>
                                         </div>
                                     </div>
                                 </div>
@@ -143,7 +148,8 @@
                                         <label for="department" class="col-md-5 col-form-label py-0 small">Department
                                         </label>
                                         <div class="col-md-7 field-container py-0">
-                                            <field name="department"/>
+                                            <field name="department"
+                                                   attrs="{'readonly': [('bill_type', '!=', 'others')]}"/>
                                         </div>
                                     </div>
                                 </div>
@@ -152,7 +158,8 @@
                                         <label for="particulars" class="col-md-5 col-form-label py-0 small">Particulars
                                         </label>
                                         <div class="col-md-7 field-container py-0">
-                                            <field name="particulars"/>
+                                            <field name="particulars"
+                                                   attrs="{'readonly': [('bill_type', '!=', 'others')]}"/>
                                         </div>
                                     </div>
                                 </div>
@@ -408,6 +415,43 @@
             <field name="arch" type="xml">
                 <xpath expr="//field[@name='bill_date']" position="attributes">
                     <attribute name="readonly">0</attribute>
+                </xpath>
+            </field>
+        </record>
+
+        <record id="view_audiology_billing_form_patient_fields_edit" model="ir.ui.view">
+            <field name="name">audiology.billing.form.patient.fields.edit</field>
+            <field name="model">audiology.billing</field>
+            <field name="inherit_id" ref="homeo_doctor.view_audiology_billing_form"/>
+            <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
+            <field name="arch" type="xml">
+                <xpath expr="//field[@name='patient_name']" position="attributes">
+                    <attribute name="readonly">0</attribute>
+                    <attribute name="attrs"/>
+                </xpath>
+                <xpath expr="//field[@name='age']" position="attributes">
+                    <attribute name="readonly">0</attribute>
+                    <attribute name="attrs"/>
+                </xpath>
+                <xpath expr="//field[@name='gender']" position="attributes">
+                    <attribute name="readonly">0</attribute>
+                    <attribute name="attrs"/>
+                </xpath>
+                <xpath expr="//field[@name='mobile']" position="attributes">
+                    <attribute name="readonly">0</attribute>
+                    <attribute name="attrs"/>
+                </xpath>
+                <xpath expr="//field[@name='op_category']" position="attributes">
+                    <attribute name="readonly">0</attribute>
+                    <attribute name="attrs"/>
+                </xpath>
+                <xpath expr="//field[@name='department']" position="attributes">
+                    <attribute name="readonly">0</attribute>
+                    <attribute name="attrs"/>
+                </xpath>
+                <xpath expr="//field[@name='particulars']" position="attributes">
+                    <attribute name="readonly">0</attribute>
+                    <attribute name="attrs"/>
                 </xpath>
             </field>
         </record>
