@@ -216,7 +216,7 @@
                                             <label for="patient_name" class="col-md-4 col-form-label">Patient</label>
                                             <div class="col-md-8 field-container">
                                                 <field name="patient_name"
-                                                       attrs="{'required': [('register_visible', '=', False)]}"/>
+                                                       attrs="{'required': [('register_visible', '=', False)], 'readonly': [('bill_type', '!=', 'others')]}"/>
                                             </div>
                                         </div>
                                     </div>
@@ -224,7 +224,8 @@
                                         <div class="form-group row">
                                             <label for="age" class="col-md-4 col-form-label">Age</label>
                                             <div class="col-md-8 field-container">
-                                                <field name="age" widget="float_no_default" style="width: 50px;"/>
+                                                <field name="age" widget="float_no_default" style="width: 50px;"
+                                                       attrs="{'readonly': [('bill_type', '!=', 'others')]}"/>
                                             </div>
                                         </div>
                                     </div>
@@ -232,7 +233,8 @@
                                         <div class="form-group row">
                                             <label for="gender" class="col-md-4 col-form-label">Gender</label>
                                             <div class="col-md-8 field-container">
-                                                <field name="gender" style="width: 120px;"/>
+                                                <field name="gender" style="width: 120px;"
+                                                       attrs="{'readonly': [('bill_type', '!=', 'others')]}"/>
                                             </div>
                                         </div>
                                     </div>
@@ -251,7 +253,8 @@
                                         <div class="form-group row">
                                             <label for="patient_phone" class="col-md-4 col-form-label">Mobile</label>
                                             <div class="col-md-8 field-container">
-                                                <field name="patient_phone"/>
+                                                <field name="patient_phone"
+                                                       attrs="{'readonly': [('bill_type', '!=', 'others')]}"/>
                                             </div>
                                         </div>
                                     </div>
@@ -269,7 +272,7 @@
                                             <label for="insurance_name" class="col-md-4 col-form-label">Insurance
                                             </label>
                                             <div class="col-md-8 field-container">
-                                                <field name="insurance_name"/>
+                                                <field name="insurance_name" readonly="1"/>
                                             </div>
                                         </div>
                                     </div>
@@ -512,6 +515,31 @@
             <field name="arch" type="xml">
                 <xpath expr="//field[@name='date']" position="attributes">
                     <attribute name="readonly">0</attribute>
+                </xpath>
+            </field>
+        </record>
+
+        <record id="view_lab_report_form_patient_fields_edit" model="ir.ui.view">
+            <field name="name">doctor.lab.report.form.patient.fields.edit</field>
+            <field name="model">doctor.lab.report</field>
+            <field name="inherit_id" ref="homeo_doctor.view_lab_report_form"/>
+            <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
+            <field name="arch" type="xml">
+                <xpath expr="//field[@name='patient_name']" position="attributes">
+                    <attribute name="readonly">0</attribute>
+                    <attribute name="attrs">{'required': [('register_visible', '=', False)]}</attribute>
+                </xpath>
+                <xpath expr="//field[@name='age']" position="attributes">
+                    <attribute name="readonly">0</attribute>
+                    <attribute name="attrs"/>
+                </xpath>
+                <xpath expr="//field[@name='gender']" position="attributes">
+                    <attribute name="readonly">0</attribute>
+                    <attribute name="attrs"/>
+                </xpath>
+                <xpath expr="//field[@name='patient_phone']" position="attributes">
+                    <attribute name="readonly">0</attribute>
+                    <attribute name="attrs"/>
                 </xpath>
             </field>
         </record>
