@@ -698,11 +698,13 @@
                                     </div>
                                     <div style="flex: 1; min-width: 180px;">
                                         <span class="o_form_label" style="font-weight: bold;">Patient Name:</span>
-                                        <field name="name"/>
+                                        <field name="name"
+                                               attrs="{'readonly': [('op_category', '!=', 'others')]}"/>
                                     </div>
                                     <div style="flex: 1; min-width: 180px;">
                                         <span class="o_form_label" style="font-weight: bold;">Phone Number:</span>
-                                        <field name="phone_number"/>
+                                        <field name="phone_number"
+                                               attrs="{'readonly': [('op_category', '!=', 'others')]}"/>
                                     </div>
                                     <div style="flex: 1; min-width: 180px;">
                                         <span class="o_form_label" style="font-weight: bold;">Doctor:</span>
@@ -924,6 +926,23 @@
             <field name="arch" type="xml">
                 <xpath expr="//field[@name='date']" position="attributes">
                     <attribute name="readonly">0</attribute>
+                </xpath>
+            </field>
+        </record>
+
+        <record id="view_pharmacy_description_form_patient_fields_edit" model="ir.ui.view">
+            <field name="name">pharmacy.description.form.patient.fields.edit</field>
+            <field name="model">pharmacy.description</field>
+            <field name="inherit_id" ref="homeo_doctor.view_pharmacy_description_form"/>
+            <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
+            <field name="arch" type="xml">
+                <xpath expr="//field[@name='name']" position="attributes">
+                    <attribute name="readonly">0</attribute>
+                    <attribute name="attrs"/>
+                </xpath>
+                <xpath expr="//field[@name='phone_number']" position="attributes">
+                    <attribute name="readonly">0</attribute>
+                    <attribute name="attrs"/>
                 </xpath>
             </field>
         </record>
